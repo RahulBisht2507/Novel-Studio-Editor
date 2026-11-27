@@ -7,3 +7,6 @@ out
 next-env.d.ts
 _legacy
 .vercel
+
+.vercel
+.env*
