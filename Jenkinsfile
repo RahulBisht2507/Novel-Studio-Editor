@@ -2,10 +2,20 @@ pipeline {
   agent any
 
   parameters {
+    string(
+      name: 'GIT_REF',
+      defaultValue: 'main',
+      description: 'Branch or tag to build (e.g. main, feature/xyz, refs/tags/v1.0.0)'
+    )
     booleanParam(
       name: 'DEPLOY_TO_VERCEL',
       defaultValue: false,
-      description: 'Check to deploy this build to Vercel production (v* tags always deploy).'
+      description: 'Check to deploy this build to Vercel production.'
+    )
+    string(
+      name: 'RELEASE_TAG',
+      defaultValue: '',
+      description: 'Optional: create and push a Git tag after tests pass (e.g. v1.0.0). Requires GITHUB_TOKEN credential.'
     )
   }
 
@@ -15,7 +25,17 @@ pipeline {
   }
 
   stages {
-    stage('Checkout & Install') {
+    stage('Checkout Selected Branch/Tag') {
+      steps {
+        checkout([
+          $class: 'GitSCM',
+          branches: [[name: "${params.GIT_REF}"]],
+          userRemoteConfigs: [[url: 'https://github.com/RahulBisht2507/Novel-Studio-Editor.git']]
+        ])
+      }
+    }
+
+    stage('Install') {
       steps {
         sh 'npm install --include=dev --no-audit --no-fund'
       }
@@ -34,12 +54,25 @@ pipeline {
       }
     }
 
-    stage('Prisma Generate & Migrate') {
+    stage('Tag Release') {
       when {
-        anyOf {
-          tag pattern: 'v*', comparator: 'GLOB'
-          expression { return params.DEPLOY_TO_VERCEL }
+        expression { return params.RELEASE_TAG?.trim() }
+      }
+      steps {
+        withCredentials([string(credentialsId: 'GITHUB_TOKEN', variable: 'GITHUB_TOKEN')]) {
+          sh '''
+            git config user.name "Jenkins CI"
+            git config user.email "jenkins@localhost"
+            git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG"
+            git push "https://x-access-token:${GITHUB_TOKEN}@github.com/RahulBisht2507/Novel-Studio-Editor.git" "$RELEASE_TAG"
+          '''
         }
+      }
+    }
+
+    stage('Prisma Generate & DB Push') {
+      when {
+        expression { return params.DEPLOY_TO_VERCEL }
       }
       steps {
         withCredentials([string(credentialsId: 'DATABASE_URL', variable: 'DATABASE_URL')]) {
@@ -51,10 +84,7 @@ pipeline {
 
     stage('Deploy to Vercel') {
       when {
-        anyOf {
-          tag pattern: 'v*', comparator: 'GLOB'
-          expression { return params.DEPLOY_TO_VERCEL }
-        }
+        expression { return params.DEPLOY_TO_VERCEL }
       }
       steps {
         withCredentials([
@@ -69,10 +99,7 @@ pipeline {
 
     stage('Smoke Check') {
       when {
-        anyOf {
-          tag pattern: 'v*', comparator: 'GLOB'
-          expression { return params.DEPLOY_TO_VERCEL }
-        }
+        expression { return params.DEPLOY_TO_VERCEL }
       }
       steps {
         withCredentials([string(credentialsId: 'APP_PROD_URL', variable: 'APP_PROD_URL')]) {
