@@ -33,7 +33,7 @@ pipeline {
       steps {
         withCredentials([string(credentialsId: 'DATABASE_URL', variable: 'DATABASE_URL')]) {
           sh 'npx prisma generate'
-          sh 'npx prisma migrate deploy'
+          sh 'npx prisma db push --skip-generate'
         }
       }
     }
