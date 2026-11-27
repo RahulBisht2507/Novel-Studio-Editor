@@ -2,14 +2,13 @@ pipeline {
   agent any
 
   environment {
-    NODE_ENV = 'production'
     CI = 'true'
   }
 
   stages {
     stage('Checkout & Install') {
       steps {
-        sh 'npm ci || npm install'
+        sh 'npm ci --include=dev || npm install --include=dev'
       }
     }
 
