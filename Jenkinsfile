@@ -9,7 +9,7 @@ pipeline {
   stages {
     stage('Checkout & Install') {
       steps {
-        sh 'npm ci'
+        sh 'npm ci || npm install'
       }
     }
 
