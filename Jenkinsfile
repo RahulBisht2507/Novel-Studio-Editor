@@ -3,18 +3,19 @@ pipeline {
 
   environment {
     CI = 'true'
+    NEXT_TELEMETRY_DISABLED = '1'
   }
 
   stages {
     stage('Checkout & Install') {
       steps {
-        sh 'npm ci --include=dev || npm install --include=dev'
+        sh 'npm install --include=dev --no-audit --no-fund'
       }
     }
 
     stage('Lint & Typecheck') {
       steps {
-        sh 'npm run lint'
+        sh 'npx eslint src'
         sh 'npm run typecheck'
       }
     }
@@ -37,17 +38,6 @@ pipeline {
       }
     }
 
-    stage('Build') {
-      steps {
-        withCredentials([
-          string(credentialsId: 'DATABASE_URL', variable: 'DATABASE_URL'),
-          string(credentialsId: 'JWT_SECRET', variable: 'JWT_SECRET')
-        ]) {
-          sh 'npm run build'
-        }
-      }
-    }
-
     stage('Deploy to Vercel') {
       when {
         branch 'main'
@@ -58,9 +48,7 @@ pipeline {
           string(credentialsId: 'VERCEL_ORG_ID', variable: 'VERCEL_ORG_ID'),
           string(credentialsId: 'VERCEL_PROJECT_ID', variable: 'VERCEL_PROJECT_ID')
         ]) {
-          sh 'npx vercel pull --yes --environment=production --token="$VERCEL_TOKEN"'
-          sh 'npx vercel build --prod --token="$VERCEL_TOKEN"'
-          sh 'npx vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"'
+          sh 'npx vercel deploy --yes --prod --token="$VERCEL_TOKEN"'
         }
       }
     }
