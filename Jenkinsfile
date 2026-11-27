@@ -2,10 +2,15 @@ pipeline {
   agent any
 
   parameters {
-    string(
+    gitParameter(
       name: 'GIT_REF',
-      defaultValue: 'main',
-      description: 'Branch or tag to build (e.g. main, feature/xyz, refs/tags/v1.0.0)'
+      type: 'PT_BRANCH_TAG',
+      defaultValue: 'origin/main',
+      branchFilter: '.*',
+      sortMode: 'DESCENDING_SMART',
+      selectedValue: 'DEFAULT',
+      quickFilterEnabled: true,
+      description: 'Search and select any branch or tag to build'
     )
     booleanParam(
       name: 'DEPLOY_TO_VERCEL',
