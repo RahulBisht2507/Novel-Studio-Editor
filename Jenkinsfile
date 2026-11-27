@@ -1,6 +1,14 @@
 pipeline {
   agent any
 
+  parameters {
+    booleanParam(
+      name: 'DEPLOY_TO_VERCEL',
+      defaultValue: false,
+      description: 'Check to deploy this build to Vercel production (v* tags always deploy).'
+    )
+  }
+
   environment {
     CI = 'true'
     NEXT_TELEMETRY_DISABLED = '1'
@@ -28,7 +36,10 @@ pipeline {
 
     stage('Prisma Generate & Migrate') {
       when {
-        branch 'main'
+        anyOf {
+          tag pattern: 'v*', comparator: 'GLOB'
+          expression { return params.DEPLOY_TO_VERCEL }
+        }
       }
       steps {
         withCredentials([string(credentialsId: 'DATABASE_URL', variable: 'DATABASE_URL')]) {
@@ -40,7 +51,10 @@ pipeline {
 
     stage('Deploy to Vercel') {
       when {
-        branch 'main'
+        anyOf {
+          tag pattern: 'v*', comparator: 'GLOB'
+          expression { return params.DEPLOY_TO_VERCEL }
+        }
       }
       steps {
         withCredentials([
@@ -55,7 +69,10 @@ pipeline {
 
     stage('Smoke Check') {
       when {
-        branch 'main'
+        anyOf {
+          tag pattern: 'v*', comparator: 'GLOB'
+          expression { return params.DEPLOY_TO_VERCEL }
+        }
       }
       steps {
         withCredentials([string(credentialsId: 'APP_PROD_URL', variable: 'APP_PROD_URL')]) {
