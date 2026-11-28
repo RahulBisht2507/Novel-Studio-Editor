@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthPayload } from "@/lib/auth";
 import { countWords, extractOutline, markdownToBodyHtml } from "@/lib/markdown";
+import { diffLines } from "@/lib/diff";
+import {
+  getOfflineDraft,
+  getUnsyncedDrafts,
+  saveOfflineDraft,
+} from "@/lib/offline-cache";
+import MarkdownEditor, { type MarkdownEditorHandle } from "./MarkdownEditor";
 
 interface Chapter {
   id: string;
@@ -30,6 +37,7 @@ interface Novel {
   title: string;
   subtitle: string;
   synopsis: string;
+  coverImage?: string;
   dailyGoal: number;
   chapters: Chapter[];
   loreEntries?: LoreEntry[];
@@ -42,6 +50,22 @@ interface Revision {
   wordCount: number;
   note: string;
   createdAt: string;
+}
+
+interface SearchResult {
+  kind: "CHAPTER" | "STORY_BIBLE" | "CHARACTER";
+  id: string;
+  title: string;
+  snippet: string;
+}
+
+function parseLoreAvatar(metadata: string): string {
+  try {
+    const parsed = JSON.parse(metadata) as { avatarUrl?: string };
+    return typeof parsed.avatarUrl === "string" ? parsed.avatarUrl : "";
+  } catch {
+    return "";
+  }
 }
 
 export default function NovelStudio({ user }: { user: AuthPayload }) {
@@ -57,25 +81,39 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   const [viewMode, setViewMode] = useState<"write" | "split" | "preview">("write");
   const [theme, setTheme] = useState<"dark" | "sepia" | "light">("dark");
   const [fontSize, setFontSize] = useState<number>(18);
+  const [typewriterMode, setTypewriterMode] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
 
-  const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved">("saved");
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "offline">("saved");
   const [loading, setLoading] = useState(true);
   const [sessionWordsStart, setSessionWordsStart] = useState<number | null>(null);
 
-  // Find & replace
+  // Find & replace (active chapter)
   const [showFind, setShowFind] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [replaceQuery, setReplaceQuery] = useState("");
 
-  // Version history modal
+  // Global search across whole novel
+  const [showGlobalSearch, setShowGlobalSearch] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+
+  // Version history + Diff
   const [showHistory, setShowHistory] = useState(false);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [snapshotNote, setSnapshotNote] = useState("");
+  const [compareRevId, setCompareRevId] = useState<string | null>(null);
 
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Import .md modal
+  const [showImport, setShowImport] = useState(false);
+  const [importFiles, setImportFiles] = useState<
+    Array<{ kind: "chapter" | "story_bible" | "character"; title: string; content: string }>
+  >([]);
+  const [importing, setImporting] = useState(false);
+
+  const editorRef = useRef<MarkdownEditorHandle | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -83,21 +121,50 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  // Ctrl+Shift+F shortcut for Global Search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setShowGlobalSearch((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const loadNovelDetails = useCallback(async (novelId: string) => {
     const res = await fetch(`/api/novels/${novelId}`);
     if (!res.ok) return;
     const data = await res.json();
     const novel: Novel = data.novel;
-    setActiveNovel(novel);
+
+    // Check IndexedDB for any newer unsynced offline drafts
+    const restoredChapters = await Promise.all(
+      novel.chapters.map(async (ch) => {
+        const draft = await getOfflineDraft(ch.id);
+        if (draft && !draft.synced && draft.updatedAt > new Date(ch.updatedAt).getTime()) {
+          return {
+            ...ch,
+            title: draft.title,
+            content: draft.content,
+            wordCount: countWords(draft.content),
+          };
+        }
+        return ch;
+      })
+    );
+
+    setActiveNovel({ ...novel, chapters: restoredChapters });
     setLoreEntries(novel.loreEntries ?? []);
-    if (novel.chapters.length > 0) {
+    if (restoredChapters.length > 0) {
       setActiveChapterId((prev) =>
-        novel.chapters.some((c) => c.id === prev) ? prev : novel.chapters[0].id
+        restoredChapters.some((c) => c.id === prev) ? prev : restoredChapters[0].id
       );
     } else {
       setActiveChapterId(null);
     }
-    const total = novel.chapters.reduce((sum, c) => sum + c.wordCount, 0);
+    const total = restoredChapters.reduce((sum, c) => sum + c.wordCount, 0);
     setSessionWordsStart((prev) => (prev === null ? total : prev));
   }, []);
 
@@ -123,6 +190,43 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   useEffect(() => {
     loadNovels();
   }, [loadNovels]);
+
+  const persistChapter = useCallback(async (chapterId: string, title: string, content: string) => {
+    setSaveState("saving");
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content }),
+      });
+      if (res.ok) {
+        await saveOfflineDraft({
+          chapterId,
+          title,
+          content,
+          updatedAt: Date.now(),
+          synced: true,
+        });
+        setSaveState("saved");
+      } else {
+        setSaveState("offline");
+      }
+    } catch {
+      setSaveState("offline");
+    }
+  }, []);
+
+  // Auto-sync offline drafts when browser comes back online
+  useEffect(() => {
+    const syncPending = async () => {
+      const pending = await getUnsyncedDrafts();
+      for (const draft of pending) {
+        await persistChapter(draft.chapterId, draft.title, draft.content);
+      }
+    };
+    window.addEventListener("online", syncPending);
+    return () => window.removeEventListener("online", syncPending);
+  }, [persistChapter]);
 
   const activeChapter = useMemo(
     () => activeNovel?.chapters.find((c) => c.id === activeChapterId) ?? null,
@@ -158,23 +262,15 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     [activeChapter]
   );
 
-  async function persistChapter(chapterId: string, title: string, content: string) {
-    setSaveState("saving");
-    try {
-      const res = await fetch(`/api/chapters/${chapterId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, content }),
-      });
-      if (res.ok) {
-        setSaveState("saved");
-      } else {
-        setSaveState("unsaved");
-      }
-    } catch {
-      setSaveState("unsaved");
-    }
-  }
+  const comparedRevision = useMemo(
+    () => revisions.find((r) => r.id === compareRevId) ?? null,
+    [revisions, compareRevId]
+  );
+
+  const revisionDiff = useMemo(() => {
+    if (!comparedRevision || !activeChapter) return [];
+    return diffLines(comparedRevision.content, activeChapter.content);
+  }, [comparedRevision, activeChapter]);
 
   function handleChapterContentChange(newContent: string) {
     if (!activeNovel || !activeChapter) return;
@@ -185,11 +281,19 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     setActiveNovel({ ...activeNovel, chapters: updatedChapters });
     setSaveState("unsaved");
 
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     const chapId = activeChapter.id;
     const chapTitle = activeChapter.title;
+    void saveOfflineDraft({
+      chapterId: chapId,
+      title: chapTitle,
+      content: newContent,
+      updatedAt: Date.now(),
+      synced: false,
+    });
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      persistChapter(chapId, chapTitle, newContent);
+      void persistChapter(chapId, chapTitle, newContent);
     }, 900);
   }
 
@@ -201,11 +305,19 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     setActiveNovel({ ...activeNovel, chapters: updatedChapters });
     setSaveState("unsaved");
 
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     const chapId = activeChapter.id;
     const chapContent = activeChapter.content;
+    void saveOfflineDraft({
+      chapterId: chapId,
+      title: newTitle,
+      content: chapContent,
+      updatedAt: Date.now(),
+      synced: false,
+    });
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      persistChapter(chapId, newTitle, chapContent);
+      void persistChapter(chapId, newTitle, chapContent);
     }, 700);
   }
 
@@ -243,6 +355,23 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     }
   }
 
+  async function handleMoveChapter(index: number, direction: -1 | 1) {
+    if (!activeNovel) return;
+    const target = index + direction;
+    if (target < 0 || target >= activeNovel.chapters.length) return;
+
+    const reordered = [...activeNovel.chapters];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setActiveNovel({ ...activeNovel, chapters: reordered });
+
+    await fetch(`/api/novels/${activeNovel.id}/chapters/reorder`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderedIds: reordered.map((c) => c.id) }),
+    });
+  }
+
   async function handleDeleteChapter(chapterId: string) {
     if (!activeNovel || activeNovel.chapters.length <= 1) return;
     if (!window.confirm("Delete this chapter?")) return;
@@ -256,29 +385,6 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     }
   }
 
-  function applyFormat(fmt: "bold" | "italic" | "h1" | "h2" | "hr") {
-    const el = textareaRef.current;
-    if (!el || !activeChapter) return;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const text = activeChapter.content;
-    const selected = text.slice(start, end);
-
-    let replacement = selected;
-    if (fmt === "bold") replacement = `**${selected || "bold text"}**`;
-    if (fmt === "italic") replacement = `*${selected || "italic text"}*`;
-    if (fmt === "h1") replacement = `# ${selected || "Chapter Heading"}`;
-    if (fmt === "h2") replacement = `## ${selected || "Scene Heading"}`;
-    if (fmt === "hr") replacement = `\n---\n`;
-
-    const next = text.slice(0, start) + replacement + text.slice(end);
-    handleChapterContentChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start, start + replacement.length);
-    });
-  }
-
   function handleReplaceAll() {
     if (!activeChapter || !findQuery) return;
     const next = activeChapter.content.split(findQuery).join(replaceQuery);
@@ -288,6 +394,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   async function openHistory() {
     if (!activeChapter) return;
     setShowHistory(true);
+    setCompareRevId(null);
     const res = await fetch(`/api/chapters/${activeChapter.id}/revisions`);
     if (res.ok) {
       const data = await res.json();
@@ -295,7 +402,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     }
   }
 
-  async function handleCreateSnapshot() {
+  const handleCreateSnapshot = useCallback(async () => {
     if (!activeChapter) return;
     await persistChapter(activeChapter.id, activeChapter.title, activeChapter.content);
     const res = await fetch(`/api/chapters/${activeChapter.id}/revisions`, {
@@ -308,7 +415,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
       const data = await res.json();
       setRevisions((prev) => [data.revision, ...prev]);
     }
-  }
+  }, [activeChapter, persistChapter, snapshotNote]);
 
   async function handleRestoreRevision(revId: string) {
     if (!activeChapter || !activeNovel) return;
@@ -323,6 +430,105 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
       setActiveNovel({ ...activeNovel, chapters: updated });
       setShowHistory(false);
     }
+  }
+
+  async function handleGlobalSearch(query: string) {
+    setGlobalQuery(query);
+    if (!activeNovel || !query.trim()) {
+      setSearchResults([]);
+      return;
+    }
+    const res = await fetch(
+      `/api/novels/${activeNovel.id}/search?q=${encodeURIComponent(query.trim())}`
+    );
+    if (res.ok) {
+      const data = await res.json();
+      setSearchResults(data.results ?? []);
+    }
+  }
+
+  async function handleFileSelectForImport(files: FileList | null) {
+    if (!files) return;
+    const loaded: Array<{
+      kind: "chapter" | "story_bible" | "character";
+      title: string;
+      content: string;
+    }> = [];
+
+    for (const file of Array.from(files)) {
+      const content = await file.text();
+      const lower = file.name.toLowerCase();
+      const headingMatch = content.match(/^#\s+(.+)$/m);
+      const title = headingMatch
+        ? headingMatch[1].trim()
+        : file.name.replace(/\.(md|txt)$/i, "");
+
+      let kind: "chapter" | "story_bible" | "character" = "chapter";
+      if (lower.includes("bible") || lower.includes("lore") || lower.includes("world")) {
+        kind = "story_bible";
+      } else if (!lower.startsWith("chapter")) {
+        kind = "character";
+      }
+      loaded.push({ kind, title, content });
+    }
+    setImportFiles(loaded);
+  }
+
+  async function handleConfirmImport() {
+    if (!activeNovel || importFiles.length === 0) return;
+    setImporting(true);
+    try {
+      const res = await fetch(`/api/novels/${activeNovel.id}/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: importFiles }),
+      });
+      if (res.ok) {
+        setShowImport(false);
+        setImportFiles([]);
+        await loadNovelDetails(activeNovel.id);
+      }
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function uploadImageFile(file: File): Promise<string | null> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data.url === "string" ? data.url : null;
+  }
+
+  async function handleNovelCoverUpload(file: File | null) {
+    if (!file || !activeNovel) return;
+    const url = await uploadImageFile(file);
+    if (!url) return;
+    const res = await fetch(`/api/novels/${activeNovel.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ coverImage: url }),
+    });
+    if (res.ok) {
+      setActiveNovel({ ...activeNovel, coverImage: url });
+    }
+  }
+
+  async function handleCharacterAvatarUpload(file: File | null) {
+    if (!file || !activeLore) return;
+    const url = await uploadImageFile(file);
+    if (!url) return;
+    const nextMeta = JSON.stringify({ avatarUrl: url });
+    setLoreEntries((prev) =>
+      prev.map((e) => (e.id === activeLore.id ? { ...e, metadata: nextMeta } : e))
+    );
+    await fetch(`/api/lore/${activeLore.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ metadata: nextMeta }),
+    });
   }
 
   async function handleCreateLore() {
@@ -408,8 +614,22 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
             + Novel
           </button>
 
-          <span className={saveState === "saved" ? "badge-saved" : "badge-saving"}>
-            {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving..." : "Unsaved"}
+          <span
+            className={
+              saveState === "saved"
+                ? "badge-saved"
+                : saveState === "offline"
+                  ? "badge-offline"
+                  : "badge-saving"
+            }
+          >
+            {saveState === "saved"
+              ? "Saved"
+              : saveState === "saving"
+                ? "Saving..."
+                : saveState === "offline"
+                  ? "Offline (cached)"
+                  : "Unsaved"}
           </span>
         </div>
 
@@ -435,6 +655,20 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
         </div>
 
         <div className="topbar-group">
+          <button
+            className="btn"
+            onClick={() => setShowGlobalSearch(true)}
+            title="Search Whole Novel (Ctrl+Shift+F)"
+          >
+            🔍 Search All
+          </button>
+          <button
+            className={`btn ${typewriterMode ? "active" : ""}`}
+            onClick={() => setTypewriterMode((v) => !v)}
+            title="Keep active line centered"
+          >
+            Typewriter
+          </button>
           <button
             className={`btn ${focusMode ? "active" : ""}`}
             onClick={() => setFocusMode((v) => !v)}
@@ -491,38 +725,96 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
         {/* Left Sidebar */}
         {!focusMode && showLeft && (
           <aside className="sidebar">
+            {activeNovel && (
+              <div className="sidebar-section" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {activeNovel.coverImage ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={activeNovel.coverImage} alt="Cover" className="thumb-preview" />
+                ) : (
+                  <div className="thumb-preview" style={{ display: "grid", placeItems: "center", fontSize: 18 }}>
+                    📕
+                  </div>
+                )}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {activeNovel.title}
+                  </div>
+                  <label className="item-meta" style={{ cursor: "pointer", textDecoration: "underline" }}>
+                    Upload Cover
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      onChange={(e) => void handleNovelCoverUpload(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
             <div className="sidebar-section">
               <div className="section-header">
                 <h2 className="section-title">Chapters</h2>
-                <button className="btn" onClick={handleCreateChapter}>
-                  + New
-                </button>
+                <div className="topbar-group">
+                  <button className="btn" onClick={() => setShowImport(true)} title="Import .md files">
+                    Import
+                  </button>
+                  <button className="btn" onClick={handleCreateChapter}>
+                    + New
+                  </button>
+                </div>
               </div>
               <ul className="item-list">
-                {activeNovel?.chapters.map((ch) => (
+                {activeNovel?.chapters.map((ch, idx) => (
                   <li
                     key={ch.id}
                     className={`item-row ${ch.id === activeChapterId ? "active" : ""}`}
                     onClick={() => setActiveChapterId(ch.id)}
                   >
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {ch.title}
                       </div>
                       <div className="item-meta">{ch.wordCount.toLocaleString()} words</div>
                     </div>
-                    {activeNovel.chapters.length > 1 && (
+                    <div className="topbar-group" style={{ gap: 2 }}>
                       <button
-                        className="btn btn-danger"
-                        style={{ padding: "2px 6px", fontSize: 11 }}
+                        className="btn"
+                        style={{ padding: "2px 5px", fontSize: 10 }}
+                        disabled={idx === 0}
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleDeleteChapter(ch.id);
+                          void handleMoveChapter(idx, -1);
                         }}
+                        title="Move Up"
                       >
-                        ✕
+                        ▲
                       </button>
-                    )}
+                      <button
+                        className="btn"
+                        style={{ padding: "2px 5px", fontSize: 10 }}
+                        disabled={idx === activeNovel.chapters.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleMoveChapter(idx, 1);
+                        }}
+                        title="Move Down"
+                      >
+                        ▼
+                      </button>
+                      {activeNovel.chapters.length > 1 && (
+                        <button
+                          className="btn btn-danger"
+                          style={{ padding: "2px 5px", fontSize: 10 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteChapter(ch.id);
+                          }}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -580,28 +872,28 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                     style={{ fontWeight: 600, width: 200 }}
                     aria-label="Chapter Title"
                   />
-                  <button className="btn" onClick={() => applyFormat("bold")}>
+                  <button className="btn" onClick={() => editorRef.current?.applyFormat("bold")} title="Bold (Ctrl+B)">
                     <strong>B</strong>
                   </button>
-                  <button className="btn" onClick={() => applyFormat("italic")}>
+                  <button className="btn" onClick={() => editorRef.current?.applyFormat("italic")} title="Italic (Ctrl+I)">
                     <em>I</em>
                   </button>
-                  <button className="btn" onClick={() => applyFormat("h1")}>
+                  <button className="btn" onClick={() => editorRef.current?.applyFormat("h1")}>
                     H1
                   </button>
-                  <button className="btn" onClick={() => applyFormat("h2")}>
+                  <button className="btn" onClick={() => editorRef.current?.applyFormat("h2")}>
                     H2
                   </button>
-                  <button className="btn" onClick={() => applyFormat("hr")}>
+                  <button className="btn" onClick={() => editorRef.current?.applyFormat("hr")}>
                     ―
                   </button>
                 </div>
 
                 <div className="topbar-group">
-                  <button className="btn" onClick={() => setShowFind((v) => !v)}>
+                  <button className="btn" onClick={() => setShowFind((v) => !v)} title="Find (Ctrl+F)">
                     Find
                   </button>
-                  <button className="btn" onClick={openHistory}>
+                  <button className="btn" onClick={openHistory} title="Version History (Ctrl+S snapshot)">
                     History
                   </button>
                   <label className="topbar-group" style={{ fontSize: 12 }}>
@@ -643,13 +935,14 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
               <div className="editor-panes">
                 {(viewMode === "write" || viewMode === "split") && (
                   <div className="pane">
-                    <textarea
-                      ref={textareaRef}
-                      className="markdown-textarea"
-                      style={{ fontSize }}
+                    <MarkdownEditor
+                      ref={editorRef}
                       value={activeChapter.content}
-                      onChange={(e) => handleChapterContentChange(e.target.value)}
-                      placeholder="Begin writing your chapter in Markdown..."
+                      fontSize={fontSize}
+                      typewriterMode={typewriterMode}
+                      onChange={handleChapterContentChange}
+                      onToggleFind={() => setShowFind((v) => !v)}
+                      onSaveSnapshot={() => void handleCreateSnapshot()}
                     />
                   </div>
                 )}
@@ -727,7 +1020,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                       style={{ padding: "2px 6px", fontSize: 11 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDeleteLore(entry.id);
+                        void handleDeleteLore(entry.id);
                       }}
                     >
                       ✕
@@ -738,10 +1031,31 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
             </div>
 
             {activeLore && (
-              <div className="sidebar-section" style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-                <div className="section-header">
+              <div className="sidebar-section" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div className="section-header" style={{ marginBottom: 0 }}>
                   <span style={{ fontWeight: 600 }}>{activeLore.title}</span>
+                  {activeLore.type === "CHARACTER" && (
+                    <label className="btn" style={{ padding: "2px 8px", fontSize: 11 }}>
+                      Portrait
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: "none" }}
+                        onChange={(e) => void handleCharacterAvatarUpload(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                  )}
                 </div>
+
+                {activeLore.type === "CHARACTER" && parseLoreAvatar(activeLore.metadata) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={parseLoreAvatar(activeLore.metadata)}
+                    alt={activeLore.title}
+                    style={{ width: "100%", maxHeight: 160, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)" }}
+                  />
+                )}
+
                 <textarea
                   className="text-input"
                   style={{ flex: 1, minHeight: 220, resize: "none", lineHeight: 1.6 }}
@@ -759,16 +1073,125 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
       <footer className="statusbar">
         <span>
           {activeChapter
-            ? `${activeChapter.title} • ${activeChapter.wordCount.toLocaleString()} words`
+            ? `${activeChapter.title} • ${activeChapter.wordCount.toLocaleString()} words • ~${Math.max(1, Math.ceil(activeChapter.wordCount / 250))} min read`
             : "Ready"}
         </span>
         <span>Author: {user.name}</span>
       </footer>
 
-      {/* Version History Modal */}
+      {/* Global Search Modal */}
+      {showGlobalSearch && (
+        <div className="modal-backdrop" onClick={() => setShowGlobalSearch(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="section-header">
+              <h3 style={{ margin: 0 }}>Search Across Novel</h3>
+              <button className="btn" onClick={() => setShowGlobalSearch(false)}>
+                ✕
+              </button>
+            </div>
+            <input
+              className="text-input"
+              style={{ width: "100%", marginBottom: 12 }}
+              autoFocus
+              placeholder="Search chapters, story bible, and characters..."
+              value={globalQuery}
+              onChange={(e) => void handleGlobalSearch(e.target.value)}
+            />
+            {searchResults.length === 0 ? (
+              <div className="item-meta">
+                {globalQuery.trim() ? "No matching passages found." : "Type a keyword to search."}
+              </div>
+            ) : (
+              <ul className="item-list">
+                {searchResults.map((res) => (
+                  <li
+                    key={`${res.kind}-${res.id}`}
+                    className="item-row"
+                    onClick={() => {
+                      if (res.kind === "CHAPTER") {
+                        setActiveChapterId(res.id);
+                      } else {
+                        setActiveLoreTab(res.kind);
+                        setActiveLoreId(res.id);
+                        setShowRight(true);
+                      }
+                      setShowGlobalSearch(false);
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
+                        [{res.kind === "CHAPTER" ? "Chapter" : res.kind === "CHARACTER" ? "Character" : "Story Bible"}] {res.title}
+                      </div>
+                      <div className="item-meta">{res.snippet}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Import Markdown Modal */}
+      {showImport && (
+        <div className="modal-backdrop" onClick={() => setShowImport(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="section-header">
+              <h3 style={{ margin: 0 }}>Import Markdown Files</h3>
+              <button className="btn" onClick={() => setShowImport(false)}>
+                ✕
+              </button>
+            </div>
+            <p className="item-meta">
+              Select your `.md` files (chapters, `story-bible.md`, or character sheets) to import into {activeNovel?.title}.
+            </p>
+            <input
+              type="file"
+              multiple
+              accept=".md,.txt"
+              onChange={(e) => void handleFileSelectForImport(e.target.files)}
+              style={{ marginBottom: 12 }}
+            />
+            {importFiles.length > 0 && (
+              <>
+                <ul className="item-list" style={{ marginBottom: 12 }}>
+                  {importFiles.map((f, idx) => (
+                    <li key={`${f.title}-${idx}`} className="item-row" style={{ cursor: "default" }}>
+                      <span style={{ flex: 1 }}>{f.title}</span>
+                      <select
+                        className="select-input"
+                        value={f.kind}
+                        onChange={(e) => {
+                          const nextKind = e.target.value as "chapter" | "story_bible" | "character";
+                          setImportFiles((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, kind: nextKind } : item))
+                          );
+                        }}
+                      >
+                        <option value="chapter">Chapter</option>
+                        <option value="story_bible">Story Bible</option>
+                        <option value="character">Character</option>
+                      </select>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  className="btn btn-primary"
+                  disabled={importing}
+                  onClick={() => void handleConfirmImport()}
+                >
+                  {importing ? "Importing..." : `Import ${importFiles.length} file(s)`}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Version History + Diff Modal */}
       {showHistory && activeChapter && (
         <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
             <div className="section-header">
               <h3 style={{ margin: 0 }}>Version History — {activeChapter.title}</h3>
               <button className="btn" onClick={() => setShowHistory(false)}>
@@ -784,7 +1207,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                 value={snapshotNote}
                 onChange={(e) => setSnapshotNote(e.target.value)}
               />
-              <button className="btn btn-primary" onClick={handleCreateSnapshot}>
+              <button className="btn btn-primary" onClick={() => void handleCreateSnapshot()}>
                 Save Snapshot
               </button>
             </div>
@@ -801,12 +1224,47 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                         {new Date(rev.createdAt).toLocaleString()} • {rev.wordCount.toLocaleString()} words
                       </div>
                     </div>
-                    <button className="btn" onClick={() => handleRestoreRevision(rev.id)}>
-                      Restore
-                    </button>
+                    <div className="topbar-group">
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          setCompareRevId((prev) => (prev === rev.id ? null : rev.id))
+                        }
+                      >
+                        {compareRevId === rev.id ? "Hide Diff" : "Compare"}
+                      </button>
+                      <button className="btn" onClick={() => void handleRestoreRevision(rev.id)}>
+                        Restore
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
+            )}
+
+            {comparedRevision && (
+              <div style={{ marginTop: 14 }}>
+                <div className="item-meta" style={{ marginBottom: 6 }}>
+                  Comparing snapshot ({comparedRevision.note}) → Current Draft:
+                </div>
+                <div className="diff-box">
+                  {revisionDiff.map((line, i) => (
+                    <div
+                      key={i}
+                      className={
+                        line.type === "add"
+                          ? "diff-add"
+                          : line.type === "del"
+                            ? "diff-del"
+                            : "diff-same"
+                      }
+                    >
+                      {line.type === "add" ? "+ " : line.type === "del" ? "- " : "  "}
+                      {line.text || " "}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         </div>

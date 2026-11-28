@@ -38,6 +38,7 @@ export async function PATCH(request: Request, context: Ctx) {
       title: typeof body.title === "string" && body.title.trim() ? body.title.trim() : existing.title,
       subtitle: typeof body.subtitle === "string" ? body.subtitle : existing.subtitle,
       synopsis: typeof body.synopsis === "string" ? body.synopsis : existing.synopsis,
+      coverImage: typeof body.coverImage === "string" ? body.coverImage : existing.coverImage,
       dailyGoal: typeof body.dailyGoal === "number" && body.dailyGoal > 0 ? Math.floor(body.dailyGoal) : existing.dailyGoal,
     },
   });

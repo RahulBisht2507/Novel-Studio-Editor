@@ -13,13 +13,18 @@
     "prisma:migrate": "prisma migrate deploy"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@prisma/client": "^6.1.0",
     "bcryptjs": "^2.4.3",
     "jose": "^5.9.6",
     "jszip": "^3.10.1",
     "next": "^15.1.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "@prisma/client": "^6.1.0"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

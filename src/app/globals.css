@@ -362,3 +362,45 @@ textarea {
   color: var(--accent);
   font-size: 12px;
 }
+
+.badge-offline {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.diff-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  max-height: 280px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.diff-add {
+  background: rgba(74, 222, 128, 0.14);
+  color: var(--success);
+  padding: 1px 4px;
+}
+
+.diff-del {
+  background: rgba(224, 93, 93, 0.16);
+  color: var(--danger);
+  padding: 1px 4px;
+}
+
+.diff-same {
+  color: var(--text-muted);
+  padding: 1px 4px;
+}
+
+.thumb-preview {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}

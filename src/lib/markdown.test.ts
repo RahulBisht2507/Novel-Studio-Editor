@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { countWords, extractOutline, markdownToBodyHtml } from "./markdown";
 import { generateEpubBuffer } from "./epub";
 import { signJwt, verifyJwt } from "./auth";
+import { diffLines } from "./diff";
 
 describe("markdown helpers", () => {
   it("counts words ignoring markdown symbols", () => {
@@ -32,7 +33,6 @@ describe("epub export", () => {
       { id: "c1", title: "Chapter 1", content: "Time is currency." },
     ]);
     expect(buf.byteLength).toBeGreaterThan(200);
-    // ZIP magic bytes PK\x03\x04
     expect(buf[0]).toBe(0x50);
     expect(buf[1]).toBe(0x4b);
   });
@@ -51,5 +51,17 @@ describe("jwt auth", () => {
       email: "author@example.com",
       name: "Author",
     });
+  });
+});
+
+describe("version diff helper", () => {
+  it("computes added, removed, and unchanged lines", () => {
+    const diff = diffLines("Line 1\nOld line\nLine 3", "Line 1\nNew line\nLine 3");
+    expect(diff).toEqual([
+      { type: "same", text: "Line 1" },
+      { type: "del", text: "Old line" },
+      { type: "add", text: "New line" },
+      { type: "same", text: "Line 3" },
+    ]);
   });
 });
