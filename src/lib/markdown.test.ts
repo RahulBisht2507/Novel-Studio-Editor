@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWords, extractOutline, markdownToBodyHtml } from "./markdown";
+import { countWords, extractOutline, htmlToMarkdown, markdownToBodyHtml } from "./markdown";
 import { generateEpubBuffer } from "./epub";
 import { signJwt, verifyJwt } from "./auth";
 import { diffLines } from "./diff";
@@ -24,6 +24,14 @@ describe("markdown helpers", () => {
     expect(html).toContain("<h2>Scene 1</h2>");
     expect(html).toContain("<p>A <strong>bold</strong> move.</p>");
     expect(html).toContain("<hr />");
+  });
+
+  it("handles rich-text HTML word counts, outline, and markdown conversion", () => {
+    const html = "<h1>Chapter One</h1><p>Hello <strong>rich</strong> <em>world</em>.</p>";
+    expect(countWords(html)).toBe(5);
+    expect(extractOutline(html)).toEqual([{ level: 1, text: "Chapter One", line: 1 }]);
+    expect(htmlToMarkdown(html)).toContain("# Chapter One");
+    expect(htmlToMarkdown(html)).toContain("Hello **rich** *world*.");
   });
 });
 

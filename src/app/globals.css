@@ -404,3 +404,65 @@ textarea {
   object-fit: cover;
   border: 1px solid var(--border);
 }
+
+.rich-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.tiptap-prose {
+  max-width: 740px;
+  margin: 0 auto;
+  min-height: 60vh;
+  outline: none;
+  line-height: 1.8;
+}
+
+.tiptap-prose p {
+  margin: 0.75em 0;
+}
+
+.tiptap-prose h1 {
+  font-size: 1.9em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.25em;
+  margin-top: 0.5em;
+}
+
+.tiptap-prose h2 {
+  font-size: 1.35em;
+  margin-top: 1.4em;
+}
+
+.tiptap-prose h3 {
+  font-size: 1.15em;
+  margin-top: 1.1em;
+}
+
+.tiptap-prose blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+  color: var(--text-muted);
+  font-style: italic;
+  margin: 1em 0;
+}
+
+.tiptap-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  width: 40%;
+  margin: 2rem auto;
+}
+
+.tiptap-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-muted);
+  pointer-events: none;
+  height: 0;
+}

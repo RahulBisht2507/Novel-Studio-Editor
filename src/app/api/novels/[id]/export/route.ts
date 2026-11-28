@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { buildStandaloneHtmlDocument } from "@/lib/markdown";
+import { buildStandaloneHtmlDocument, htmlToMarkdown } from "@/lib/markdown";
 import { generateEpubBuffer } from "@/lib/epub";
 import { jsonError, requireUser } from "@/lib/api-helpers";
 
@@ -32,7 +32,7 @@ export async function GET(request: Request, context: Ctx) {
     const md = [
       `# ${novel.title}`,
       novel.subtitle ? `\n*${novel.subtitle}*\n` : "",
-      ...novel.chapters.map((ch) => `\n\n---\n\n${ch.content}`),
+      ...novel.chapters.map((ch) => `\n\n---\n\n${htmlToMarkdown(ch.content)}`),
     ].join("\n");
 
     return new NextResponse(md, {

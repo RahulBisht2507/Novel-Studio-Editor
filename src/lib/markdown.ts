@@ -1,8 +1,26 @@
+export function isHtmlContent(text: string): boolean {
+  return /<\/?(p|h[1-6]|ul|ol|li|blockquote|hr|div|strong|em|u|s|span)\b[^>]*>/i.test(text);
+}
+
+export function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|h[1-6]|li|blockquote|div)>/gi, "\n")
+    .replace(/<\/?(strong|b|em|i|u|s|span|code|a)\b[^>]*>/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
 export function countWords(text: string): number {
-  const cleaned = text
-    .replace(/^#+\s+/gm, "")
-    .replace(/[*_`~>#-]/g, " ")
-    .trim();
+  const plain = isHtmlContent(text)
+    ? stripHtmlToPlainText(text)
+    : text.replace(/^#+\s+/gm, "").replace(/[*_`~>#-]/g, " ");
+  const cleaned = plain.trim();
   if (!cleaned) return 0;
   return cleaned.split(/\s+/).length;
 }
@@ -26,8 +44,12 @@ export function inlineMarkdownToHtml(text: string): string {
   return out;
 }
 
-export function markdownToBodyHtml(markdown: string): string {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+export function markdownToBodyHtml(content: string): string {
+  if (isHtmlContent(content)) {
+    return content;
+  }
+
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: string[] = [];
 
   for (const line of lines) {
@@ -60,8 +82,53 @@ export function markdownToBodyHtml(markdown: string): string {
   return blocks.join("\n");
 }
 
-export function extractOutline(markdown: string): Array<{ level: number; text: string; line: number }> {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+export function htmlToMarkdown(content: string): string {
+  if (!isHtmlContent(content)) return content;
+
+  return content
+    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n\n")
+    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n\n")
+    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n\n")
+    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, "\n> $1\n\n")
+    .replace(/<hr\s*\/?>/gi, "\n---\n\n")
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, "- $1\n")
+    .replace(/<\/(ul|ol)>/gi, "\n")
+    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+    .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+    .replace(/<s[^>]*>([\s\S]*?)<\/s>/gi, "~~$1~~")
+    .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, "$1\n\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function extractOutline(content: string): Array<{ level: number; text: string; line: number }> {
+  if (isHtmlContent(content)) {
+    const headings: Array<{ level: number; text: string; line: number }> = [];
+    const regex = /<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi;
+    let match: RegExpExecArray | null;
+    let index = 1;
+    while ((match = regex.exec(content)) !== null) {
+      const text = stripHtmlToPlainText(match[2]).trim();
+      if (text) {
+        headings.push({
+          level: Number(match[1]),
+          text,
+          line: index++,
+        });
+      }
+    }
+    return headings;
+  }
+
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   const headings: Array<{ level: number; text: string; line: number }> = [];
   lines.forEach((line, idx) => {
     const match = line.match(/^(#{1,3})\s+(.+)$/);
@@ -99,7 +166,7 @@ export function buildStandaloneHtmlDocument(
     body { max-width: 720px; margin: 3rem auto; padding: 0 1.5rem; font-family: Georgia, serif; line-height: 1.75; color: #1c1917; background: #faf8f5; }
     h1 { font-size: 2rem; margin-top: 2.5rem; border-bottom: 1px solid #d6d3d1; padding-bottom: 0.4rem; }
     h2 { font-size: 1.35rem; margin-top: 1.8rem; color: #44403c; }
-    p { margin: 1rem 0; text-indent: 1.25em; }
+    p { margin: 1rem 0; }
     hr { border: 0; border-top: 1px solid #d6d3d1; margin: 2rem auto; width: 40%; }
     hr.chapter-break { width: 100%; margin: 3.5rem 0; }
     blockquote { border-left: 3px solid #a8a29e; padding-left: 1rem; color: #57534e; font-style: italic; }

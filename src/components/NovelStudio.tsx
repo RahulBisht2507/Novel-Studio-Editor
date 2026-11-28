@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AuthPayload } from "@/lib/auth";
-import { countWords, extractOutline, markdownToBodyHtml } from "@/lib/markdown";
+import { countWords, extractOutline, isHtmlContent, markdownToBodyHtml, stripHtmlToPlainText } from "@/lib/markdown";
 import { diffLines } from "@/lib/diff";
 import {
   getOfflineDraft,
   getUnsyncedDrafts,
   saveOfflineDraft,
 } from "@/lib/offline-cache";
-import MarkdownEditor, { type MarkdownEditorHandle } from "./MarkdownEditor";
+import RichTextEditor from "./RichTextEditor";
 
 interface Chapter {
   id: string;
@@ -81,6 +81,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   const [viewMode, setViewMode] = useState<"write" | "split" | "preview">("write");
   const [theme, setTheme] = useState<"dark" | "sepia" | "light">("dark");
   const [fontSize, setFontSize] = useState<number>(18);
+  const [defaultFontFamily, setDefaultFontFamily] = useState<string>("Georgia, serif");
   const [typewriterMode, setTypewriterMode] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showLeft, setShowLeft] = useState(true);
@@ -113,7 +114,6 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   >([]);
   const [importing, setImporting] = useState(false);
 
-  const editorRef = useRef<MarkdownEditorHandle | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -269,7 +269,13 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
 
   const revisionDiff = useMemo(() => {
     if (!comparedRevision || !activeChapter) return [];
-    return diffLines(comparedRevision.content, activeChapter.content);
+    const oldPlain = isHtmlContent(comparedRevision.content)
+      ? stripHtmlToPlainText(comparedRevision.content)
+      : comparedRevision.content;
+    const newPlain = isHtmlContent(activeChapter.content)
+      ? stripHtmlToPlainText(activeChapter.content)
+      : activeChapter.content;
+    return diffLines(oldPlain, newPlain);
   }, [comparedRevision, activeChapter]);
 
   function handleChapterContentChange(newContent: string) {
@@ -869,24 +875,21 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                     className="text-input"
                     value={activeChapter.title}
                     onChange={(e) => handleChapterTitleChange(e.target.value)}
-                    style={{ fontWeight: 600, width: 200 }}
+                    style={{ fontWeight: 600, width: 220 }}
                     aria-label="Chapter Title"
                   />
-                  <button className="btn" onClick={() => editorRef.current?.applyFormat("bold")} title="Bold (Ctrl+B)">
-                    <strong>B</strong>
-                  </button>
-                  <button className="btn" onClick={() => editorRef.current?.applyFormat("italic")} title="Italic (Ctrl+I)">
-                    <em>I</em>
-                  </button>
-                  <button className="btn" onClick={() => editorRef.current?.applyFormat("h1")}>
-                    H1
-                  </button>
-                  <button className="btn" onClick={() => editorRef.current?.applyFormat("h2")}>
-                    H2
-                  </button>
-                  <button className="btn" onClick={() => editorRef.current?.applyFormat("hr")}>
-                    ―
-                  </button>
+                  <select
+                    className="select-input"
+                    value={defaultFontFamily}
+                    onChange={(e) => setDefaultFontFamily(e.target.value)}
+                    aria-label="Document Font"
+                    title="Document Base Font"
+                  >
+                    <option value="Georgia, serif">Georgia</option>
+                    <option value='"Palatino Linotype", "Book Antiqua", Palatino, serif'>Palatino</option>
+                    <option value="Garamond, Baskerville, serif">Garamond</option>
+                    <option value="Inter, system-ui, sans-serif">Inter (Sans)</option>
+                  </select>
                 </div>
 
                 <div className="topbar-group">
@@ -934,11 +937,11 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
 
               <div className="editor-panes">
                 {(viewMode === "write" || viewMode === "split") && (
-                  <div className="pane">
-                    <MarkdownEditor
-                      ref={editorRef}
+                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+                    <RichTextEditor
                       value={activeChapter.content}
                       fontSize={fontSize}
+                      defaultFontFamily={defaultFontFamily}
                       typewriterMode={typewriterMode}
                       onChange={handleChapterContentChange}
                       onToggleFind={() => setShowFind((v) => !v)}
@@ -950,7 +953,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                   <div className="pane">
                     <article
                       className="prose-preview"
-                      style={{ fontSize }}
+                      style={{ fontSize, fontFamily: defaultFontFamily }}
                       dangerouslySetInnerHTML={{ __html: previewHtml }}
                     />
                   </div>
