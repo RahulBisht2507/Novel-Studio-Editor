@@ -43,6 +43,7 @@ pipeline {
     stage('Install') {
       steps {
         sh 'npm install --include=dev --no-audit --no-fund'
+        sh 'npx prisma generate'
       }
     }
 
