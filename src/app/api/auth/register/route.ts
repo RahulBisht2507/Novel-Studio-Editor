@@ -1,16 +1,21 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { authCookieOptions, hashPassword, signJwt } from "@/lib/auth";
+import { hashPassword } from "@/lib/auth";
 import { jsonError } from "@/lib/api-helpers";
+import {
+  isValidEmail,
+  issueVerificationOtp,
+  normalizeEmail,
+} from "@/lib/verification";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const email = normalizeEmail(body.email);
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
 
-    if (!email || !email.includes("@")) {
+    if (!isValidEmail(email)) {
       return jsonError("Valid email is required", 400);
     }
     if (!name || name.length < 2) {
@@ -21,25 +26,42 @@ export async function POST(request: Request) {
     }
 
     const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) {
+    if (existing?.emailVerified) {
       return jsonError("Email already registered", 409);
     }
 
     const passwordHash = await hashPassword(password);
-    const user = await prisma.user.create({
-      data: { email, name, passwordHash },
-      select: { id: true, email: true, name: true, createdAt: true },
-    });
+    const user = existing
+      ? await prisma.user.update({
+          where: { id: existing.id },
+          data: { name, passwordHash },
+          select: { id: true, email: true, name: true },
+        })
+      : await prisma.user.create({
+          data: { email, name, passwordHash },
+          select: { id: true, email: true, name: true },
+        });
 
-    const token = await signJwt({
-      userId: user.id,
-      email: user.email,
-      name: user.name,
-    });
+    const otpResult = await issueVerificationOtp(user);
+    if (!otpResult.ok) {
+      return NextResponse.json(
+        {
+          requiresVerification: true,
+          email: user.email,
+          message: `Verification code already sent. Please wait ${otpResult.retryAfterSeconds}s to resend.`,
+        },
+        { status: 200 }
+      );
+    }
 
-    const response = NextResponse.json({ user }, { status: 201 });
-    response.cookies.set({ ...authCookieOptions(), value: token });
-    return response;
+    return NextResponse.json(
+      {
+        requiresVerification: true,
+        email: user.email,
+        message: "Verification code sent to your email.",
+      },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Register error:", err);
     return jsonError("Failed to register user", 500);

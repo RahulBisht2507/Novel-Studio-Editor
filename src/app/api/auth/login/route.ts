@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authCookieOptions, signJwt, verifyPassword } from "@/lib/auth";
 import { jsonError } from "@/lib/api-helpers";
+import { issueVerificationOtp, normalizeEmail } from "@/lib/verification";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const email = normalizeEmail(body.email);
     const password = typeof body.password === "string" ? body.password : "";
 
     if (!email || !password) {
@@ -21,6 +22,22 @@ export async function POST(request: Request) {
     const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
       return jsonError("Invalid email or password", 401);
+    }
+
+    if (!user.emailVerified) {
+      await issueVerificationOtp({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+      });
+      return NextResponse.json(
+        {
+          error: "Please verify your email address before signing in.",
+          code: "EMAIL_NOT_VERIFIED",
+          email: user.email,
+        },
+        { status: 403 }
+      );
     }
 
     const token = await signJwt({
