@@ -20,6 +20,7 @@ model User {
   emailVerified     DateTime?               @map("email_verified")
   novels            Novel[]
   verificationCodes EmailVerificationCode[]
+  passwordResetCodes PasswordResetCode[]
   createdAt         DateTime                @default(now()) @map("created_at")
   updatedAt         DateTime                @updatedAt @map("updated_at")
 
@@ -37,6 +38,19 @@ model EmailVerificationCode {
 
   @@index([userId])
   @@map("email_verification_codes")
+}
+
+model PasswordResetCode {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String   @map("code_hash")
+  expiresAt DateTime @map("expires_at")
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("password_reset_codes")
 }
 
 model Novel {

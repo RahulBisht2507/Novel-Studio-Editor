@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-type AuthMode = "login" | "register" | "verify";
+type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
 
 export default function AuthView() {
   const router = useRouter();
@@ -11,12 +11,20 @@ export default function AuthView() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [pendingEmail, setPendingEmail] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+
+  function switchMode(nextMode: AuthMode) {
+    setMode(nextMode);
+    setError("");
+    setInfo("");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -37,6 +45,52 @@ export default function AuthView() {
           return;
         }
         router.refresh();
+        return;
+      }
+
+      if (mode === "forgot") {
+        const res = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Failed to send reset code");
+          return;
+        }
+        setPendingEmail(email);
+        setOtp("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setMode("reset");
+        setInfo(data.message || "Enter the 6-digit reset code sent to your email.");
+        return;
+      }
+
+      if (mode === "reset") {
+        if (newPassword !== confirmPassword) {
+          setError("Passwords do not match");
+          return;
+        }
+        const targetEmail = pendingEmail || email;
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: targetEmail, code: otp, newPassword }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Password reset failed");
+          return;
+        }
+        setEmail(targetEmail);
+        setPassword("");
+        setOtp("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setMode("login");
+        setInfo(data.message || "Password reset successfully. You can now sign in.");
         return;
       }
 
@@ -84,7 +138,8 @@ export default function AuthView() {
     setInfo("");
     setResending(true);
     try {
-      const res = await fetch("/api/auth/resend-otp", {
+      const endpoint = mode === "reset" ? "/api/auth/forgot-password" : "/api/auth/resend-otp";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: pendingEmail || email }),
@@ -107,7 +162,23 @@ export default function AuthView() {
       ? "Sign in to your cloud writing workspace"
       : mode === "register"
         ? "Create a free author account"
-        : `Verify ${pendingEmail || email}`;
+        : mode === "forgot"
+          ? "Reset your password"
+          : mode === "reset"
+            ? `Reset password for ${pendingEmail || email}`
+            : `Verify ${pendingEmail || email}`;
+
+  const submitLabel = loading
+    ? "Please wait..."
+    : mode === "login"
+      ? "Sign In"
+      : mode === "register"
+        ? "Create Account"
+        : mode === "forgot"
+          ? "Send Reset Code"
+          : mode === "reset"
+            ? "Reset Password"
+            : "Verify & Sign In";
 
   return (
     <main className="auth-wrapper">
@@ -134,36 +205,53 @@ export default function AuthView() {
             </label>
           )}
 
-          {mode !== "verify" ? (
-            <>
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Email</span>
-                <input
-                  className="text-input"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="author@example.com"
-                />
-              </label>
-
-              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Password</span>
-                <input
-                  className="text-input"
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                />
-              </label>
-            </>
-          ) : (
+          {(mode === "login" || mode === "register" || mode === "forgot") && (
             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>6-Digit Verification Code</span>
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Email</span>
+              <input
+                className="text-input"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="author@example.com"
+              />
+            </label>
+          )}
+
+          {(mode === "login" || mode === "register") && (
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Password</span>
+              <input
+                className="text-input"
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 6 characters"
+              />
+            </label>
+          )}
+
+          {mode === "login" && (
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: -4 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: "2px 6px", fontSize: 12 }}
+                onClick={() => switchMode("forgot")}
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
+
+          {(mode === "verify" || mode === "reset") && (
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                {mode === "reset" ? "6-Digit Reset Code" : "6-Digit Verification Code"}
+              </span>
               <input
                 className="text-input"
                 type="text"
@@ -179,6 +267,36 @@ export default function AuthView() {
             </label>
           )}
 
+          {mode === "reset" && (
+            <>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>New Password</span>
+                <input
+                  className="text-input"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (at least 6 characters)"
+                />
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Confirm New Password</span>
+                <input
+                  className="text-input"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm new password"
+                />
+              </label>
+            </>
+          )}
+
           {info && (
             <div style={{ color: "var(--text-muted)", fontSize: 13 }}>{info}</div>
           )}
@@ -188,18 +306,12 @@ export default function AuthView() {
           )}
 
           <button className="btn btn-primary" type="submit" disabled={loading} style={{ padding: "8px 12px" }}>
-            {loading
-              ? "Please wait..."
-              : mode === "login"
-                ? "Sign In"
-                : mode === "register"
-                  ? "Create Account"
-                  : "Verify & Sign In"}
+            {submitLabel}
           </button>
         </form>
 
         <div style={{ marginTop: 14, textAlign: "center", fontSize: 13, color: "var(--text-muted)" }}>
-          {mode === "verify" ? (
+          {mode === "verify" || mode === "reset" ? (
             <div style={{ display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
@@ -214,15 +326,20 @@ export default function AuthView() {
                 type="button"
                 className="btn"
                 style={{ padding: "2px 8px" }}
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                  setInfo("");
-                }}
+                onClick={() => switchMode("login")}
               >
                 Back to sign in
               </button>
             </div>
+          ) : mode === "forgot" ? (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "2px 8px" }}
+              onClick={() => switchMode("login")}
+            >
+              Back to sign in
+            </button>
           ) : mode === "login" ? (
             <>
               New here?{" "}
@@ -230,11 +347,7 @@ export default function AuthView() {
                 type="button"
                 className="btn"
                 style={{ padding: "2px 8px", marginLeft: 4 }}
-                onClick={() => {
-                  setMode("register");
-                  setError("");
-                  setInfo("");
-                }}
+                onClick={() => switchMode("register")}
               >
                 Create account
               </button>
@@ -246,11 +359,7 @@ export default function AuthView() {
                 type="button"
                 className="btn"
                 style={{ padding: "2px 8px", marginLeft: 4 }}
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                  setInfo("");
-                }}
+                onClick={() => switchMode("login")}
               >
                 Sign in
               </button>

@@ -103,4 +103,59 @@ describe("AuthView", () => {
       expect(screen.getByText("A new verification code has been sent.")).toBeInTheDocument();
     });
   });
+
+  it("supports forgot password flow with OTP verification and password mismatch check", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          message: "If an account exists for this email, a password reset code has been sent.",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          message: "Password reset successfully. You can now sign in.",
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AuthView />);
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+
+    fireEvent.change(screen.getByPlaceholderText("author@example.com"), {
+      target: { value: "author@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send Reset Code" }));
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText("000000")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText("000000"), { target: { value: "654321" } });
+    fireEvent.change(screen.getByPlaceholderText("New password (at least 6 characters)"), {
+      target: { value: "newsecret123" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "mismatch123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset Password" }));
+
+    expect(screen.getByText("Passwords do not match")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "newsecret123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reset Password" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Sign In" })).toBeInTheDocument();
+      expect(screen.getByText("Password reset successfully. You can now sign in.")).toBeInTheDocument();
+    });
+  });
 });

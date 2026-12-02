@@ -12,7 +12,7 @@ vi.mock("nodemailer", () => ({
   },
 }));
 
-import { sendVerificationOtpEmail } from "@/lib/email";
+import { sendPasswordResetOtpEmail, sendVerificationOtpEmail } from "@/lib/email";
 
 describe("email", () => {
   afterEach(() => {
@@ -64,6 +64,32 @@ describe("email", () => {
         to: "author@example.com",
         subject: "Your Novel Studio verification code",
         text: expect.stringContaining("654321"),
+      })
+    );
+  });
+
+  it("logs and sends password reset OTP email", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("SMTP_HOST", "");
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    await sendPasswordResetOtpEmail("author@example.com", "987654", "Elena");
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[DEV EMAIL] Password reset code for author@example.com: 987654")
+    );
+    infoSpy.mockRestore();
+
+    vi.stubEnv("SMTP_HOST", "smtp.example.com");
+    vi.stubEnv("SMTP_PORT", "587");
+    vi.stubEnv("SMTP_USER", "user@example.com");
+    vi.stubEnv("SMTP_PASS", "secret");
+    await sendPasswordResetOtpEmail("author@example.com", "987654", "Elena");
+
+    expect(mockSendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "author@example.com",
+        subject: "Your Novel Studio password reset code",
+        text: expect.stringContaining("987654"),
       })
     );
   });

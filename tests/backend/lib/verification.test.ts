@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma, mockSendOtp } = vi.hoisted(() => ({
+const { mockPrisma, mockSendOtp, mockSendResetOtp, mockHashPassword } = vi.hoisted(() => ({
   mockPrisma: {
     emailVerificationCode: {
+      findFirst: vi.fn(),
+      deleteMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    passwordResetCode: {
       findFirst: vi.fn(),
       deleteMany: vi.fn(),
       create: vi.fn(),
@@ -15,17 +21,25 @@ const { mockPrisma, mockSendOtp } = vi.hoisted(() => ({
     $transaction: vi.fn(),
   },
   mockSendOtp: vi.fn().mockResolvedValue(undefined),
+  mockSendResetOtp: vi.fn().mockResolvedValue(undefined),
+  mockHashPassword: vi.fn().mockResolvedValue("hashed-new-pw"),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/email", () => ({ sendVerificationOtpEmail: mockSendOtp }));
+vi.mock("@/lib/email", () => ({
+  sendVerificationOtpEmail: mockSendOtp,
+  sendPasswordResetOtpEmail: mockSendResetOtp,
+}));
+vi.mock("@/lib/auth", () => ({ hashPassword: mockHashPassword }));
 
 import {
   generateOtpCode,
   hashOtpCode,
+  issuePasswordResetOtp,
   issueVerificationOtp,
   isValidEmail,
   normalizeEmail,
+  resetPasswordWithOtp,
   verifyOtpHash,
   verifyUserOtp,
 } from "@/lib/verification";
@@ -131,5 +145,46 @@ describe("verification", () => {
 
     const res = await verifyUserOtp("a@b.com", "246810");
     expect(res).toEqual({ ok: true, user: { id: "u1", email: "a@b.com", name: "A" } });
+  });
+
+  it("issues password reset OTP with cooldown and resets password on valid OTP", async () => {
+    mockPrisma.passwordResetCode.findFirst.mockResolvedValue({
+      createdAt: new Date(Date.now() - 10_000),
+    });
+    const cooldownRes = await issuePasswordResetOtp({ id: "u1", email: "a@b.com", name: "A" });
+    expect(cooldownRes.ok).toBe(false);
+    expect(mockSendResetOtp).not.toHaveBeenCalled();
+
+    mockPrisma.passwordResetCode.findFirst.mockResolvedValue(null);
+    mockPrisma.passwordResetCode.deleteMany.mockResolvedValue({ count: 0 });
+    mockPrisma.passwordResetCode.create.mockResolvedValue({ id: "r1" });
+    const issuedRes = await issuePasswordResetOtp({ id: "u1", email: "a@b.com", name: "A" });
+    expect(issuedRes).toEqual({ ok: true });
+    expect(mockSendResetOtp).toHaveBeenCalledWith("a@b.com", expect.stringMatching(/^\d{6}$/), "A");
+
+    expect(await resetPasswordWithOtp("a@b.com", "12", "newpass")).toMatchObject({ ok: false, status: 400 });
+    expect(await resetPasswordWithOtp("a@b.com", "123456", "123")).toMatchObject({ ok: false, status: 400 });
+
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "u1", email: "a@b.com", name: "A", emailVerified: null });
+    mockPrisma.passwordResetCode.findFirst.mockResolvedValue({
+      id: "r1",
+      codeHash: hashOtpCode("654321", "u1"),
+      expiresAt: new Date(Date.now() + 60_000),
+      attempts: 0,
+    });
+    expect(await resetPasswordWithOtp("a@b.com", "000000", "newpass123")).toMatchObject({ ok: false, status: 400 });
+    expect(mockPrisma.passwordResetCode.update).toHaveBeenCalled();
+
+    mockPrisma.user.update.mockResolvedValue({ id: "u1" });
+    mockPrisma.passwordResetCode.deleteMany.mockResolvedValue({ count: 1 });
+    const resetOk = await resetPasswordWithOtp("a@b.com", "654321", "newpass123");
+    expect(resetOk).toEqual({ ok: true });
+    expect(mockHashPassword).toHaveBeenCalledWith("newpass123");
+    expect(mockPrisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "u1" },
+        data: expect.objectContaining({ passwordHash: "hashed-new-pw" }),
+      })
+    );
   });
 });
