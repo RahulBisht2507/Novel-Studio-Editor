@@ -18,6 +18,7 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   onToggleFind: () => void;
   onSaveSnapshot: () => void;
+  onSelectionChange?: (selectedText: string) => void;
 }
 
 const FONT_OPTIONS = [
@@ -36,6 +37,7 @@ export default function RichTextEditor({
   onChange,
   onToggleFind,
   onSaveSnapshot,
+  onSelectionChange,
 }: RichTextEditorProps) {
   const initialHtml = markdownToBodyHtml(value);
 
@@ -81,6 +83,12 @@ export default function RichTextEditor({
           node?.scrollIntoView({ block: "center", behavior: "smooth" });
         });
       }
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      if (!onSelectionChange) return;
+      const { from, to } = ed.state.selection;
+      const text = from === to ? "" : ed.state.doc.textBetween(from, to, "\n").trim();
+      onSelectionChange(text);
     },
   });
 

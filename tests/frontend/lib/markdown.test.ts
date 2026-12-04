@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWords, extractOutline, htmlToMarkdown, markdownToBodyHtml } from "@/lib/markdown";
+import { countWords, extractOutline, htmlToMarkdown, markdownToBodyHtml, renderMarkdownToSafeHtml } from "@/lib/markdown";
 
 describe("markdown helpers", () => {
   it("counts words ignoring markdown symbols", () => {
@@ -29,5 +29,13 @@ describe("markdown helpers", () => {
     expect(extractOutline(html)).toEqual([{ level: 1, text: "Chapter One", line: 1 }]);
     expect(htmlToMarkdown(html)).toContain("# Chapter One");
     expect(htmlToMarkdown(html)).toContain("Hello **rich** *world*.");
+  });
+
+  it("renders markdown lists, headings, and escapes raw HTML safely", () => {
+    const md = "### Option 1\n* **Setup:** <script>alert(1)</script>\n* *Next:* Beat\n\n1. First\n2. Second";
+    const html = renderMarkdownToSafeHtml(md);
+    expect(html).toContain("<h3>Option 1</h3>");
+    expect(html).toContain("<ul><li><strong>Setup:</strong> &lt;script&gt;alert(1)&lt;/script&gt;</li><li><em>Next:</em> Beat</li></ul>");
+    expect(html).toContain("<ol><li>First</li><li>Second</li></ol>");
   });
 });

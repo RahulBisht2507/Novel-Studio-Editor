@@ -165,9 +165,124 @@ textarea {
 }
 
 .sidebar-right {
-  width: 320px;
+  width: 340px;
+  flex-shrink: 0;
   border-right: none;
   border-left: 1px solid var(--border);
+}
+
+.resize-handle-x {
+  width: 10px;
+  margin-left: -5px;
+  margin-right: -5px;
+  position: relative;
+  z-index: 20;
+  flex-shrink: 0;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.resize-handle-x::after {
+  content: "";
+  width: 2px;
+  height: 100%;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+.resize-handle-x:hover::after,
+.resize-handle-x.active::after {
+  background: var(--accent);
+}
+
+.ai-markdown {
+  font-size: 13px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.ai-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.ai-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.ai-markdown h1,
+.ai-markdown h2,
+.ai-markdown h3 {
+  font-size: 1.05em;
+  font-weight: 700;
+  margin: 10px 0 4px;
+}
+
+.ai-markdown p {
+  margin: 6px 0;
+}
+
+.ai-markdown ul,
+.ai-markdown ol {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.ai-markdown li {
+  margin: 3px 0;
+}
+
+.ai-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 10px 0;
+}
+
+.ai-markdown blockquote {
+  margin: 6px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-muted);
+}
+
+.ai-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.18);
+}
+
+.ai-markdown pre {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.ai-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.typing-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  background: var(--accent);
+  animation: blink-cursor 0.8s steps(2, start) infinite;
+}
+
+@keyframes blink-cursor {
+  to {
+    opacity: 0;
+  }
 }
 
 .sidebar-section {
