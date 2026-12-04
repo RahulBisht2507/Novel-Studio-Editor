@@ -11,6 +11,7 @@ import {
   saveOfflineDraft,
 } from "@/lib/offline-cache";
 import RichTextEditor from "./RichTextEditor";
+import WritingAssistant from "./WritingAssistant";
 
 interface Chapter {
   id: string;
@@ -86,6 +87,10 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   const [focusMode, setFocusMode] = useState(false);
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(true);
+  const [rightPanelMode, setRightPanelMode] = useState<"LORE" | "AI">("LORE");
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(360);
+  const [resizingRight, setResizingRight] = useState(false);
+  const [selectedText, setSelectedText] = useState("");
 
   const [saveState, setSaveState] = useState<"saved" | "saving" | "unsaved" | "offline">("saved");
   const [loading, setLoading] = useState(true);
@@ -227,6 +232,32 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
     window.addEventListener("online", syncPending);
     return () => window.removeEventListener("online", syncPending);
   }, [persistChapter]);
+
+  function handleStartRightResize(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = rightPanelWidth;
+    setResizingRight(true);
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+
+    function onPointerMove(moveEvent: PointerEvent) {
+      const nextWidth = Math.min(720, Math.max(280, startWidth + (startX - moveEvent.clientX)));
+      setRightPanelWidth(nextWidth);
+    }
+
+    function onPointerUp() {
+      setResizingRight(false);
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+    }
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  }
 
   const activeChapter = useMemo(
     () => activeNovel?.chapters.find((c) => c.id === activeChapterId) ?? null,
@@ -715,9 +746,36 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
           )}
 
           {!focusMode && (
-            <button className="btn" onClick={() => setShowRight((v) => !v)} title="Toggle Lore">
-              📖 Lore
-            </button>
+            <>
+              <button
+                className={`btn ${showRight && rightPanelMode === "LORE" ? "active" : ""}`}
+                onClick={() => {
+                  if (showRight && rightPanelMode === "LORE") {
+                    setShowRight(false);
+                  } else {
+                    setRightPanelMode("LORE");
+                    setShowRight(true);
+                  }
+                }}
+                title="Toggle Lore"
+              >
+                📖 Lore
+              </button>
+              <button
+                className={`btn ${showRight && rightPanelMode === "AI" ? "active" : ""}`}
+                onClick={() => {
+                  if (showRight && rightPanelMode === "AI") {
+                    setShowRight(false);
+                  } else {
+                    setRightPanelMode("AI");
+                    setShowRight(true);
+                  }
+                }}
+                title="Toggle AI Writing Assistant"
+              >
+                ✨ AI Chat
+              </button>
+            </>
           )}
 
           <button className="btn" onClick={handleLogout} title={`Signed in as ${user.email}`}>
@@ -944,6 +1002,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                       defaultFontFamily={defaultFontFamily}
                       typewriterMode={typewriterMode}
                       onChange={handleChapterContentChange}
+                      onSelectionChange={setSelectedText}
                       onToggleFind={() => setShowFind((v) => !v)}
                       onSaveSnapshot={() => void handleCreateSnapshot()}
                     />
@@ -972,15 +1031,25 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
           )}
         </main>
 
-        {/* Right Sidebar: Story Bible & Characters */}
+        {/* Right Sidebar: Story Bible, Characters & AI Assistant */}
         {!focusMode && showRight && activeNovel && (
-          <aside className="sidebar sidebar-right">
-            <div className="sidebar-section">
-              <div className="topbar-group" style={{ marginBottom: 10 }}>
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize right panel"
+              className={`resize-handle-x ${resizingRight ? "active" : ""}`}
+              onPointerDown={handleStartRightResize}
+              title="Drag to resize panel"
+            />
+            <aside className="sidebar sidebar-right" style={{ width: rightPanelWidth }}>
+            <div className="sidebar-section" style={{ paddingBottom: rightPanelMode === "AI" ? 10 : undefined }}>
+              <div className="topbar-group" style={{ marginBottom: rightPanelMode === "AI" ? 0 : 10 }}>
                 <button
-                  className={`btn ${activeLoreTab === "STORY_BIBLE" ? "active" : ""}`}
+                  className={`btn ${rightPanelMode === "LORE" && activeLoreTab === "STORY_BIBLE" ? "active" : ""}`}
                   style={{ flex: 1 }}
                   onClick={() => {
+                    setRightPanelMode("LORE");
                     setActiveLoreTab("STORY_BIBLE");
                     setActiveLoreId(null);
                   }}
@@ -988,52 +1057,73 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                   Story Bible
                 </button>
                 <button
-                  className={`btn ${activeLoreTab === "CHARACTER" ? "active" : ""}`}
+                  className={`btn ${rightPanelMode === "LORE" && activeLoreTab === "CHARACTER" ? "active" : ""}`}
                   style={{ flex: 1 }}
                   onClick={() => {
+                    setRightPanelMode("LORE");
                     setActiveLoreTab("CHARACTER");
                     setActiveLoreId(null);
                   }}
                 >
                   Characters
                 </button>
-              </div>
-
-              <div className="section-header">
-                <h2 className="section-title">
-                  {activeLoreTab === "STORY_BIBLE" ? "World & Lore" : "Character Sheets"}
-                </h2>
-                <button className="btn" onClick={handleCreateLore}>
-                  + Add
+                <button
+                  className={`btn ${rightPanelMode === "AI" ? "active" : ""}`}
+                  style={{ flex: 1 }}
+                  onClick={() => setRightPanelMode("AI")}
+                >
+                  ✨ AI
                 </button>
               </div>
 
-              <ul className="item-list">
-                {filteredLore.map((entry) => (
-                  <li
-                    key={entry.id}
-                    className={`item-row ${activeLore?.id === entry.id ? "active" : ""}`}
-                    onClick={() => setActiveLoreId(entry.id)}
-                  >
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {entry.title}
-                    </span>
-                    <button
-                      className="btn btn-danger"
-                      style={{ padding: "2px 6px", fontSize: 11 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteLore(entry.id);
-                      }}
-                    >
-                      ✕
+              {rightPanelMode === "LORE" && (
+                <>
+                  <div className="section-header">
+                    <h2 className="section-title">
+                      {activeLoreTab === "STORY_BIBLE" ? "World & Lore" : "Character Sheets"}
+                    </h2>
+                    <button className="btn" onClick={handleCreateLore}>
+                      + Add
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  </div>
+
+                  <ul className="item-list">
+                    {filteredLore.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className={`item-row ${activeLore?.id === entry.id ? "active" : ""}`}
+                        onClick={() => setActiveLoreId(entry.id)}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {entry.title}
+                        </span>
+                        <button
+                          className="btn btn-danger"
+                          style={{ padding: "2px 6px", fontSize: 11 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteLore(entry.id);
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
 
-            {activeLore && (
+            {rightPanelMode === "AI" ? (
+              <WritingAssistant
+                novelId={activeNovel.id}
+                novelTitle={activeNovel.title}
+                chapterId={activeChapter?.id}
+                chapterTitle={activeChapter?.title}
+                selectedText={selectedText}
+              />
+            ) : (
+              activeLore && (
               <div className="sidebar-section" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="section-header" style={{ marginBottom: 0 }}>
                   <span style={{ fontWeight: 600 }}>{activeLore.title}</span>
@@ -1067,8 +1157,10 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
                   placeholder="Write notes, lore, or character details..."
                 />
               </div>
+              )
             )}
           </aside>
+          </>
         )}
       </div>
 

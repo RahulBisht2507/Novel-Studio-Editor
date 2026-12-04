@@ -44,22 +44,74 @@ export function inlineMarkdownToHtml(text: string): string {
   return out;
 }
 
-export function markdownToBodyHtml(content: string): string {
-  if (isHtmlContent(content)) {
-    return content;
-  }
-
+export function renderMarkdownToSafeHtml(content: string): string {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: string[] = [];
+  let listType: "ul" | "ol" | null = null;
+  let listItems: string[] = [];
+  let inCodeBlock = false;
+  let codeLines: string[] = [];
+
+  function flushList() {
+    if (!listType || listItems.length === 0) return;
+    blocks.push(`<${listType}>${listItems.join("")}</${listType}>`);
+    listType = null;
+    listItems = [];
+  }
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed) continue;
+
+    if (trimmed.startsWith("```")) {
+      flushList();
+      if (inCodeBlock) {
+        blocks.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+        inCodeBlock = false;
+        codeLines = [];
+      } else {
+        inCodeBlock = true;
+      }
+      continue;
+    }
+
+    if (inCodeBlock) {
+      codeLines.push(line);
+      continue;
+    }
+
+    if (!trimmed) {
+      flushList();
+      continue;
+    }
 
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      flushList();
       blocks.push("<hr />");
       continue;
     }
+
+    const ulMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+    if (ulMatch) {
+      if (listType !== "ul") {
+        flushList();
+        listType = "ul";
+      }
+      listItems.push(`<li>${inlineMarkdownToHtml(ulMatch[1])}</li>`);
+      continue;
+    }
+
+    const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+    if (olMatch) {
+      if (listType !== "ol") {
+        flushList();
+        listType = "ol";
+      }
+      listItems.push(`<li>${inlineMarkdownToHtml(olMatch[1])}</li>`);
+      continue;
+    }
+
+    flushList();
+
     if (/^###\s+/.test(trimmed)) {
       blocks.push(`<h3>${inlineMarkdownToHtml(trimmed.replace(/^###\s+/, ""))}</h3>`);
       continue;
@@ -79,7 +131,20 @@ export function markdownToBodyHtml(content: string): string {
     blocks.push(`<p>${inlineMarkdownToHtml(trimmed)}</p>`);
   }
 
+  flushList();
+  if (inCodeBlock && codeLines.length > 0) {
+    blocks.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+  }
+
   return blocks.join("\n");
+}
+
+export function markdownToBodyHtml(content: string): string {
+  if (isHtmlContent(content)) {
+    return content;
+  }
+
+  return renderMarkdownToSafeHtml(content);
 }
 
 export function htmlToMarkdown(content: string): string {
