@@ -12,6 +12,7 @@ import {
 } from "@/lib/offline-cache";
 import RichTextEditor from "./RichTextEditor";
 import WritingAssistant from "./WritingAssistant";
+import AppDialog, { useAppDialog } from "./AppDialog";
 
 interface Chapter {
   id: string;
@@ -71,6 +72,7 @@ function parseLoreAvatar(metadata: string): string {
 
 export default function NovelStudio({ user }: { user: AuthPayload }) {
   const router = useRouter();
+  const { dialog, promptDialog, confirmDialog } = useAppDialog();
 
   const [novels, setNovels] = useState<Novel[]>([]);
   const [activeNovel, setActiveNovel] = useState<Novel | null>(null);
@@ -359,7 +361,11 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   }
 
   async function handleCreateNovel() {
-    const title = window.prompt("New Novel Title:");
+    const title = await promptDialog({
+      title: "New Novel",
+      placeholder: "Enter novel title",
+      confirmLabel: "Create Novel",
+    });
     if (!title?.trim()) return;
     const res = await fetch("/api/novels", {
       method: "POST",
@@ -375,7 +381,12 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
 
   async function handleCreateChapter() {
     if (!activeNovel) return;
-    const title = window.prompt("Chapter Title:", `Chapter ${activeNovel.chapters.length + 1}`);
+    const title = await promptDialog({
+      title: "New Chapter",
+      defaultValue: `Chapter ${activeNovel.chapters.length + 1}`,
+      placeholder: "Enter chapter title",
+      confirmLabel: "Create Chapter",
+    });
     if (!title?.trim()) return;
     const res = await fetch(`/api/novels/${activeNovel.id}/chapters`, {
       method: "POST",
@@ -411,7 +422,13 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
 
   async function handleDeleteChapter(chapterId: string) {
     if (!activeNovel || activeNovel.chapters.length <= 1) return;
-    if (!window.confirm("Delete this chapter?")) return;
+    const confirmed = await confirmDialog({
+      title: "Delete Chapter",
+      message: "Are you sure you want to delete this chapter? This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
     const res = await fetch(`/api/chapters/${chapterId}`, { method: "DELETE" });
     if (res.ok) {
       const remaining = activeNovel.chapters.filter((c) => c.id !== chapterId);
@@ -570,8 +587,12 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
 
   async function handleCreateLore() {
     if (!activeNovel) return;
-    const label = activeLoreTab === "CHARACTER" ? "Character Name" : "Story Bible Entry Title";
-    const title = window.prompt(label);
+    const label = activeLoreTab === "CHARACTER" ? "New Character" : "New Story Bible Entry";
+    const title = await promptDialog({
+      title: label,
+      placeholder: activeLoreTab === "CHARACTER" ? "Character name" : "Entry title",
+      confirmLabel: "Create",
+    });
     if (!title?.trim()) return;
     const res = await fetch(`/api/novels/${activeNovel.id}/lore`, {
       method: "POST",
@@ -602,7 +623,13 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   }
 
   async function handleDeleteLore(loreId: string) {
-    if (!window.confirm("Delete this entry?")) return;
+    const confirmed = await confirmDialog({
+      title: "Delete Entry",
+      message: "Are you sure you want to delete this entry? This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!confirmed) return;
     const res = await fetch(`/api/lore/${loreId}`, { method: "DELETE" });
     if (res.ok) {
       setLoreEntries((prev) => prev.filter((e) => e.id !== loreId));
@@ -1364,6 +1391,8 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
           </div>
         </div>
       )}
+
+      <AppDialog dialog={dialog} />
     </div>
   );
 }

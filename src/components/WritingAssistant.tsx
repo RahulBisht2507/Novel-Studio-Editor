@@ -2,10 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdownToSafeHtml } from "@/lib/markdown";
+import AppDialog, { useAppDialog } from "./AppDialog";
 
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+}
+
+interface ChatSessionSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
 }
 
 interface WritingAssistantProps {
@@ -53,6 +60,8 @@ export default function WritingAssistant({
   chapterTitle,
   selectedText = "",
 }: WritingAssistantProps) {
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [input, setInput] = useState("");
@@ -60,6 +69,7 @@ export default function WritingAssistant({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const { dialog, promptDialog } = useAppDialog();
   const endRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -77,6 +87,8 @@ export default function WritingAssistant({
     }
 
     let cancelled = false;
+    setSessions([]);
+    setActiveSessionId(null);
     setMessages([]);
     setError("");
     setLoading(false);
@@ -85,10 +97,21 @@ export default function WritingAssistant({
     fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`)
       .then(async (res) => {
         if (!res.ok) return null;
-        return (await res.json()) as { messages?: ChatMessage[] };
+        return (await res.json()) as {
+          sessions?: ChatSessionSummary[];
+          activeSessionId?: string | null;
+          messages?: ChatMessage[];
+        };
       })
       .then((data) => {
-        if (!cancelled && Array.isArray(data?.messages) && data.messages.length > 0) {
+        if (cancelled || !data) return;
+        if (Array.isArray(data.sessions)) {
+          setSessions(data.sessions);
+        }
+        if (data.activeSessionId !== undefined) {
+          setActiveSessionId(data.activeSessionId ?? null);
+        }
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
           const loaded = data.messages;
           setMessages((prev) => (prev.length === 0 ? loaded : prev));
         }
@@ -108,6 +131,110 @@ export default function WritingAssistant({
       }
     };
   }, [novelId]);
+
+  function upsertSession(session: ChatSessionSummary) {
+    setActiveSessionId(session.id);
+    setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
+  }
+
+  async function handleSelectSession(sessionId: string) {
+    if (!sessionId || sessionId === activeSessionId) return;
+    handleStop();
+    setActiveSessionId(sessionId);
+    setMessages([]);
+    setError("");
+    setHistoryLoading(true);
+
+    try {
+      const res = await fetch(
+        `/api/novels/${encodeURIComponent(novelId)}/ai-chat?sessionId=${encodeURIComponent(sessionId)}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { messages?: ChatMessage[] };
+        setMessages(Array.isArray(data.messages) ? data.messages : []);
+      }
+    } catch {
+      setError("Failed to load chat thread.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function handleNewSession() {
+    handleStop();
+    setError("");
+    try {
+      const res = await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { session?: ChatSessionSummary };
+      if (data.session) {
+        upsertSession(data.session);
+        setMessages([]);
+      }
+    } catch {
+      setError("Failed to create new chat thread.");
+    }
+  }
+
+  async function handleRenameSession() {
+    if (!activeSessionId) return;
+    const current = sessions.find((s) => s.id === activeSessionId);
+    const nextTitle = await promptDialog({
+      title: "Rename Chat Thread",
+      defaultValue: current?.title || "New Chat",
+      placeholder: "Enter thread name",
+      confirmLabel: "Rename",
+    });
+    if (!nextTitle?.trim()) return;
+
+    try {
+      const res = await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: activeSessionId, title: nextTitle.trim() }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { session?: ChatSessionSummary };
+      if (data.session) {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === data.session!.id ? data.session! : s))
+        );
+      }
+    } catch {
+      setError("Failed to rename chat thread.");
+    }
+  }
+
+  async function handleDeleteSession() {
+    if (!activeSessionId) return;
+    handleStop();
+    const targetId = activeSessionId;
+
+    try {
+      const res = await fetch(
+        `/api/novels/${encodeURIComponent(novelId)}/ai-chat?sessionId=${encodeURIComponent(targetId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) return;
+
+      const remaining = sessions.filter((s) => s.id !== targetId);
+      setSessions(remaining);
+      setMessages([]);
+      setError("");
+
+      if (remaining.length > 0) {
+        await handleSelectSession(remaining[0].id);
+      } else {
+        setActiveSessionId(null);
+      }
+    } catch {
+      setError("Failed to delete chat thread.");
+    }
+  }
 
   async function requestReply(historyToSend: ChatMessage[], isRegenerate = false) {
     abortControllerRef.current?.abort();
@@ -137,7 +264,6 @@ export default function WritingAssistant({
 
           if (displayedLen < fullText.length) {
             const backlog = fullText.length - displayedLen;
-            // Adaptive smooth step: 1-2 chars normally, gently catches up on large bursts
             const step = backlog > 80 ? Math.ceil(backlog / 18) : backlog > 25 ? 3 : 2;
             displayedLen = Math.min(fullText.length, displayedLen + step);
             const slice = fullText.slice(0, displayedLen);
@@ -165,6 +291,7 @@ export default function WritingAssistant({
         body: JSON.stringify({
           novelId,
           chapterId,
+          sessionId: activeSessionId ?? undefined,
           includeContext,
           stream: true,
           isRegenerate,
@@ -180,7 +307,10 @@ export default function WritingAssistant({
       }
 
       if (!contentType.includes("text/event-stream") || !res.body) {
-        const data = (await res.json()) as { reply?: string };
+        const data = (await res.json()) as { reply?: string; session?: ChatSessionSummary };
+        if (data.session) {
+          upsertSession(data.session);
+        }
         if (data.reply) {
           fullText = data.reply;
           streamDone = true;
@@ -213,6 +343,7 @@ export default function WritingAssistant({
               delta?: string;
               done?: boolean;
               error?: string;
+              session?: ChatSessionSummary;
             };
             if (event.error) {
               setError(event.error);
@@ -222,6 +353,9 @@ export default function WritingAssistant({
             }
             if (event.delta) {
               fullText += event.delta;
+            }
+            if (event.session) {
+              upsertSession(event.session);
             }
           } catch {
             // Ignore malformed SSE lines
@@ -286,9 +420,15 @@ export default function WritingAssistant({
     setMessages([]);
     setError("");
     try {
-      await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`, {
+      const query = activeSessionId ? `?sessionId=${encodeURIComponent(activeSessionId)}` : "";
+      await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat${query}`, {
         method: "DELETE",
       });
+      if (activeSessionId) {
+        const remaining = sessions.filter((s) => s.id !== activeSessionId);
+        setSessions(remaining);
+        setActiveSessionId(remaining[0]?.id ?? null);
+      }
     } catch {
       // Ignore clear error
     }
@@ -343,6 +483,60 @@ export default function WritingAssistant({
           >
             Clear
           </button>
+        )}
+      </div>
+
+      {/* Thread Switcher */}
+      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <select
+          className="select-input"
+          aria-label="Chat thread"
+          value={activeSessionId ?? ""}
+          onChange={(e) => void handleSelectSession(e.target.value)}
+          style={{ flex: 1, minWidth: 0, fontSize: 12 }}
+        >
+          {sessions.length === 0 ? (
+            <option value="">New Chat</option>
+          ) : (
+            sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))
+          )}
+        </select>
+        <button
+          type="button"
+          className="btn"
+          style={{ padding: "4px 8px", fontSize: 11, flexShrink: 0 }}
+          onClick={() => void handleNewSession()}
+          title="Start new chat thread"
+        >
+          + New
+        </button>
+        {activeSessionId && (
+          <>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "4px 7px", fontSize: 11, flexShrink: 0 }}
+              onClick={() => void handleRenameSession()}
+              title="Rename chat thread"
+              aria-label="Rename thread"
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ padding: "4px 7px", fontSize: 11, flexShrink: 0 }}
+              onClick={() => void handleDeleteSession()}
+              title="Delete chat thread"
+              aria-label="Delete thread"
+            >
+              ✕
+            </button>
+          </>
         )}
       </div>
 
@@ -561,6 +755,8 @@ export default function WritingAssistant({
           )}
         </div>
       </form>
+
+      <AppDialog dialog={dialog} />
     </div>
   );
 }

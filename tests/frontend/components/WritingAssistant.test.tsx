@@ -17,14 +17,23 @@ describe("WritingAssistant", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders quick prompts, loads saved history, sends prompt, and clears chat", async () => {
+  it("renders quick prompts, loads sessions, creates new thread, sends prompt, and clears thread", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         json: async () => ({
+          sessions: [{ id: "s1", title: "Plot Thread", updatedAt: "2026-12-04T10:00:00.000Z" }],
+          activeSessionId: "s1",
           messages: [{ role: "assistant", content: "Previously saved tip." }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          session: { id: "s2", title: "New Chat", updatedAt: "2026-12-04T10:01:00.000Z" },
         }),
       })
       .mockResolvedValueOnce({
@@ -34,6 +43,7 @@ describe("WritingAssistant", () => {
         json: async () => ({
           reply: "### Scene Idea\n* **Hook:** Have Elena confront the clockmaker.",
           model: "gemini-3.5-flash-lite",
+          session: { id: "s2", title: "What should happen next?", updatedAt: "2026-12-04T10:02:00.000Z" },
         }),
       })
       .mockResolvedValueOnce({
@@ -55,6 +65,13 @@ describe("WritingAssistant", () => {
     expect(screen.getByText("AI Writing Assistant")).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText("Previously saved tip.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Chat thread")).toHaveValue("s1");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "+ New" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Chat thread")).toHaveValue("s2");
+      expect(screen.queryByText("Previously saved tip.")).not.toBeInTheDocument();
     });
 
     fireEvent.change(screen.getByPlaceholderText("Ask about your story, characters, or next scene..."), {
@@ -70,7 +87,7 @@ describe("WritingAssistant", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.queryByRole("heading", { level: 3, name: "Scene Idea" })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/novels/n1/ai-chat", { method: "DELETE" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/novels/n1/ai-chat?sessionId=s2", { method: "DELETE" });
   });
 
   it("shows API error message with Retry and supports SSE streaming + selection actions", async () => {

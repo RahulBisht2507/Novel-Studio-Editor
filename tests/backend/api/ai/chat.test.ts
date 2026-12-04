@@ -11,7 +11,11 @@ const { mockRequireUser, mockAi, mockAiChat } = vi.hoisted(() => ({
     streamGeminiReply: vi.fn(),
   },
   mockAiChat: {
-    appendNovelChatMessages: vi.fn().mockResolvedValue(true),
+    appendNovelChatMessages: vi.fn().mockResolvedValue({
+      id: "s1",
+      title: "Help",
+      updatedAt: "2026-12-04T10:00:00.000Z",
+    }),
   },
 }));
 
@@ -74,7 +78,11 @@ describe("POST /api/ai/chat", () => {
       })
     );
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ reply: "Here is a scene idea.", model: "gemini-3.5-flash-lite" });
+    expect(await ok.json()).toEqual({
+      reply: "Here is a scene idea.",
+      model: "gemini-3.5-flash-lite",
+      session: { id: "s1", title: "Help", updatedAt: "2026-12-04T10:00:00.000Z" },
+    });
 
     mockAi.streamGeminiReply.mockResolvedValue({
       ok: true,

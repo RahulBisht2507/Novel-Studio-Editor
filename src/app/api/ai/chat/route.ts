@@ -27,6 +27,7 @@ export async function POST(request: Request) {
 
     const novelId = typeof body.novelId === "string" ? body.novelId.trim() : undefined;
     const chapterId = typeof body.chapterId === "string" ? body.chapterId.trim() : undefined;
+    const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : undefined;
     const includeContext = body.includeContext !== false;
     const stream = body.stream === true;
     const shouldPersist = Boolean(novelId) && body.persist !== false;
@@ -34,13 +35,15 @@ export async function POST(request: Request) {
     const latestUserMessage = messages[messages.length - 1];
 
     const persistExchange = async (assistantReply: string) => {
-      if (!shouldPersist || !novelId) return;
+      if (!shouldPersist || !novelId) return undefined;
       const entries = isRegenerate
         ? [{ role: "assistant" as const, content: assistantReply }]
         : [latestUserMessage, { role: "assistant" as const, content: assistantReply }];
-      await appendNovelChatMessages(auth.userId, novelId, entries, {
+      const session = await appendNovelChatMessages(auth.userId, novelId, entries, {
+        sessionId,
         replaceLastAssistant: isRegenerate,
       });
+      return session ? { session } : undefined;
     };
 
     const context = includeContext
@@ -67,9 +70,9 @@ export async function POST(request: Request) {
       return jsonError(result.error, result.status);
     }
 
-    await persistExchange(result.reply);
+    const persisted = await persistExchange(result.reply);
 
-    return jsonOk({ reply: result.reply, model: result.model });
+    return jsonOk({ reply: result.reply, model: result.model, ...(persisted ?? {}) });
   } catch (err) {
     console.error("AI chat error:", err);
     return jsonError("Failed to generate AI response", 500);

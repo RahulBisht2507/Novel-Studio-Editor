@@ -268,7 +268,7 @@ export async function streamGeminiReply(
   messages: ChatMessage[],
   context: NovelChatContext | null,
   signal?: AbortSignal,
-  onComplete?: (fullReply: string) => void | Promise<void>
+  onComplete?: (fullReply: string) => Record<string, unknown> | void | Promise<Record<string, unknown> | void>
 ): Promise<GeminiStreamResult> {
   const cfg = getGeminiConfig();
   if (!cfg.ok) return cfg;
@@ -345,10 +345,16 @@ export async function streamGeminiReply(
             }
           }
         }
+        let extraMeta: Record<string, unknown> = {};
         if (onComplete && fullReply.trim()) {
-          await onComplete(fullReply.trim());
+          const result = await onComplete(fullReply.trim());
+          if (result && typeof result === "object") {
+            extraMeta = result;
+          }
         }
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, model })}\n\n`));
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ done: true, model, ...extraMeta })}\n\n`)
+        );
         controller.close();
       } catch (err) {
         if ((err as { name?: string })?.name === "AbortError") {
