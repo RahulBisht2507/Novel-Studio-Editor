@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { renderMarkdownToSafeHtml } from "@/lib/markdown";
+import { API_ENDPOINTS } from "@/lib/endpoints";
+import { apiFetch } from "@/lib/api-client";
 import AppDialog, { useAppDialog } from "./AppDialog";
 
 interface ChatMessage {
@@ -94,7 +96,7 @@ export default function WritingAssistant({
     setLoading(false);
     setHistoryLoading(true);
 
-    fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`)
+    fetch(API_ENDPOINTS.novels.aiChat(novelId))
       .then(async (res) => {
         if (!res.ok) return null;
         return (await res.json()) as {
@@ -146,13 +148,10 @@ export default function WritingAssistant({
     setHistoryLoading(true);
 
     try {
-      const res = await fetch(
-        `/api/novels/${encodeURIComponent(novelId)}/ai-chat?sessionId=${encodeURIComponent(sessionId)}`
+      const data = await apiFetch<{ messages?: ChatMessage[] }>(
+        API_ENDPOINTS.novels.aiChat(novelId, sessionId)
       );
-      if (res.ok) {
-        const data = (await res.json()) as { messages?: ChatMessage[] };
-        setMessages(Array.isArray(data.messages) ? data.messages : []);
-      }
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
     } catch {
       setError("Failed to load chat thread.");
     } finally {
@@ -164,13 +163,10 @@ export default function WritingAssistant({
     handleStop();
     setError("");
     try {
-      const res = await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { session?: ChatSessionSummary };
+      const data = await apiFetch<{ session?: ChatSessionSummary }>(
+        API_ENDPOINTS.novels.aiChat(novelId),
+        { method: "POST", json: {} }
+      );
       if (data.session) {
         upsertSession(data.session);
         setMessages([]);
@@ -192,13 +188,10 @@ export default function WritingAssistant({
     if (!nextTitle?.trim()) return;
 
     try {
-      const res = await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionId: activeSessionId, title: nextTitle.trim() }),
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { session?: ChatSessionSummary };
+      const data = await apiFetch<{ session?: ChatSessionSummary }>(
+        API_ENDPOINTS.novels.aiChat(novelId),
+        { method: "PATCH", json: { sessionId: activeSessionId, title: nextTitle.trim() } }
+      );
       if (data.session) {
         setSessions((prev) =>
           prev.map((s) => (s.id === data.session!.id ? data.session! : s))
@@ -215,11 +208,9 @@ export default function WritingAssistant({
     const targetId = activeSessionId;
 
     try {
-      const res = await fetch(
-        `/api/novels/${encodeURIComponent(novelId)}/ai-chat?sessionId=${encodeURIComponent(targetId)}`,
-        { method: "DELETE" }
-      );
-      if (!res.ok) return;
+      await apiFetch(API_ENDPOINTS.novels.aiChat(novelId, targetId), {
+        method: "DELETE",
+      });
 
       const remaining = sessions.filter((s) => s.id !== targetId);
       setSessions(remaining);
@@ -284,7 +275,7 @@ export default function WritingAssistant({
     };
 
     try {
-      const res = await fetch("/api/ai/chat", {
+      const res = await fetch(API_ENDPOINTS.ai.chat, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -420,8 +411,7 @@ export default function WritingAssistant({
     setMessages([]);
     setError("");
     try {
-      const query = activeSessionId ? `?sessionId=${encodeURIComponent(activeSessionId)}` : "";
-      await fetch(`/api/novels/${encodeURIComponent(novelId)}/ai-chat${query}`, {
+      await fetch(API_ENDPOINTS.novels.aiChat(novelId, activeSessionId ?? undefined), {
         method: "DELETE",
       });
       if (activeSessionId) {

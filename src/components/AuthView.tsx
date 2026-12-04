@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { API_ENDPOINTS } from "@/lib/endpoints";
+import { ApiError, apiFetch } from "@/lib/api-client";
 
 type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
 
@@ -34,31 +36,19 @@ export default function AuthView() {
 
     try {
       if (mode === "verify") {
-        const res = await fetch("/api/auth/verify-otp", {
+        await apiFetch(API_ENDPOINTS.auth.verifyOtp, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: pendingEmail || email, code: otp }),
+          json: { email: pendingEmail || email, code: otp },
         });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || "Verification failed");
-          return;
-        }
         router.refresh();
         return;
       }
 
       if (mode === "forgot") {
-        const res = await fetch("/api/auth/forgot-password", {
+        const data = await apiFetch<{ message?: string }>(API_ENDPOINTS.auth.forgotPassword, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
+          json: { email },
         });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || "Failed to send reset code");
-          return;
-        }
         setPendingEmail(email);
         setOtp("");
         setNewPassword("");
@@ -74,16 +64,10 @@ export default function AuthView() {
           return;
         }
         const targetEmail = pendingEmail || email;
-        const res = await fetch("/api/auth/reset-password", {
+        const data = await apiFetch<{ message?: string }>(API_ENDPOINTS.auth.resetPassword, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: targetEmail, code: otp, newPassword }),
+          json: { email: targetEmail, code: otp, newPassword },
         });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error || "Password reset failed");
-          return;
-        }
         setEmail(targetEmail);
         setPassword("");
         setOtp("");
@@ -94,28 +78,16 @@ export default function AuthView() {
         return;
       }
 
-      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const res = await fetch(endpoint, {
+      const endpoint =
+        mode === "login" ? API_ENDPOINTS.auth.login : API_ENDPOINTS.auth.register;
+      const data = await apiFetch<{
+        requiresVerification?: boolean;
+        email?: string;
+        message?: string;
+      }>(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          mode === "login" ? { email, password } : { name, email, password }
-        ),
+        json: mode === "login" ? { email, password } : { name, email, password },
       });
-      const data = await res.json();
-
-      if (res.status === 403 && data.code === "EMAIL_NOT_VERIFIED") {
-        setPendingEmail(data.email || email);
-        setOtp("");
-        setMode("verify");
-        setInfo("Your email is not verified yet. Enter the 6-digit code sent to your email.");
-        return;
-      }
-
-      if (!res.ok) {
-        setError(data.error || "Authentication failed");
-        return;
-      }
 
       if (data.requiresVerification) {
         setPendingEmail(data.email || email);
@@ -126,8 +98,20 @@ export default function AuthView() {
       }
 
       router.refresh();
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 403 && err.code === "EMAIL_NOT_VERIFIED") {
+          const errData = err.data as { email?: string } | undefined;
+          setPendingEmail(errData?.email || email);
+          setOtp("");
+          setMode("verify");
+          setInfo("Your email is not verified yet. Enter the 6-digit code sent to your email.");
+          return;
+        }
+        setError(err.message);
+      } else {
+        setError("Network error. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -138,20 +122,17 @@ export default function AuthView() {
     setInfo("");
     setResending(true);
     try {
-      const endpoint = mode === "reset" ? "/api/auth/forgot-password" : "/api/auth/resend-otp";
-      const res = await fetch(endpoint, {
+      const endpoint =
+        mode === "reset"
+          ? API_ENDPOINTS.auth.forgotPassword
+          : API_ENDPOINTS.auth.resendOtp;
+      const data = await apiFetch<{ message?: string }>(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: pendingEmail || email }),
+        json: { email: pendingEmail || email },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Failed to resend code");
-        return;
-      }
       setInfo(data.message || "A new verification code has been sent.");
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Network error. Please try again.");
     } finally {
       setResending(false);
     }
