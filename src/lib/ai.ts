@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { stripHtmlToPlainText } from "./markdown";
 import { searchNovelEmbeddings, syncStaleNovelEmbeddings } from "./embeddings";
+import { resolveUserGeminiConfig } from "./user-ai-settings";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -118,7 +119,10 @@ export async function loadNovelChatContext(
   let retrievedExcerpts: Awaited<ReturnType<typeof searchNovelEmbeddings>> = [];
   if (userQuery?.trim()) {
     await syncStaleNovelEmbeddings(userId, novelId).catch(() => {});
-    retrievedExcerpts = await searchNovelEmbeddings(novelId, userQuery, { limit: 6 }).catch(() => []);
+    retrievedExcerpts = await searchNovelEmbeddings(novelId, userQuery, {
+      limit: 6,
+      userId,
+    }).catch(() => []);
   }
 
   return {
@@ -206,22 +210,22 @@ export type GeminiStreamResult =
   | { ok: true; stream: ReadableStream<Uint8Array>; model: string }
   | { ok: false; error: string; status: number };
 
-function getGeminiConfig():
+async function getGeminiConfig(userId?: string): Promise<
   | { ok: true; apiKey: string; model: string }
-  | { ok: false; error: string; status: number } {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  | { ok: false; error: string; status: number }
+> {
+  const resolved = await resolveUserGeminiConfig(userId);
+  if (!resolved) {
     return {
       ok: false,
       error:
         process.env.NODE_ENV === "production"
-          ? "AI assistant is not configured."
-          : "GEMINI_API_KEY is not set in .env. Add a free key from Google AI Studio (aistudio.google.com) to enable the chatbot.",
+          ? "AI assistant is not configured. Add your personal Gemini API key in AI Key Settings."
+          : "GEMINI_API_KEY is not set in .env. Add a key in .env or in AI Key Settings from Google AI Studio (aistudio.google.com).",
       status: 503,
     };
   }
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-  return { ok: true, apiKey, model };
+  return { ok: true, apiKey: resolved.apiKey, model: resolved.model };
 }
 
 function buildGeminiRequestBody(messages: ChatMessage[], context: NovelChatContext | null): string {
@@ -249,9 +253,10 @@ function extractGeminiText(payload: unknown): string {
 
 export async function generateGeminiReply(
   messages: ChatMessage[],
-  context: NovelChatContext | null
+  context: NovelChatContext | null,
+  userId?: string
 ): Promise<GeminiReplyResult> {
-  const cfg = getGeminiConfig();
+  const cfg = await getGeminiConfig(userId);
   if (!cfg.ok) return cfg;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -299,9 +304,10 @@ export async function streamGeminiReply(
   messages: ChatMessage[],
   context: NovelChatContext | null,
   signal?: AbortSignal,
-  onComplete?: (fullReply: string) => Record<string, unknown> | void | Promise<Record<string, unknown> | void>
+  onComplete?: (fullReply: string) => Record<string, unknown> | void | Promise<Record<string, unknown> | void>,
+  userId?: string
 ): Promise<GeminiStreamResult> {
-  const cfg = getGeminiConfig();
+  const cfg = await getGeminiConfig(userId);
   if (!cfg.ok) return cfg;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(

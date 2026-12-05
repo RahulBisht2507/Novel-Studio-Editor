@@ -5,6 +5,7 @@ import { renderMarkdownToSafeHtml } from "@/lib/markdown";
 import { API_ENDPOINTS } from "@/lib/endpoints";
 import { apiFetch } from "@/lib/api-client";
 import AppDialog, { useAppDialog } from "./AppDialog";
+import AiSettingsModal from "./studio/AiSettingsModal";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -71,6 +72,23 @@ export default function WritingAssistant({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hasCustomKey, setHasCustomKey] = useState<boolean | null>(null);
+
+  function refreshAiKeyStatus() {
+    fetch(API_ENDPOINTS.ai.settings)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.settings && typeof data.settings.hasCustomKey === "boolean") {
+          setHasCustomKey(data.settings.hasCustomKey);
+        }
+      })
+      .catch(() => {});
+  }
+
+  useEffect(() => {
+    refreshAiKeyStatus();
+  }, []);
   const { dialog, promptDialog } = useAppDialog();
   const endRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -464,16 +482,27 @@ export default function WritingAssistant({
             {chapterTitle ? `${novelTitle} • ${chapterTitle}` : novelTitle}
           </div>
         </div>
-        {messages.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <button
             type="button"
             className="btn"
             style={{ padding: "2px 8px", fontSize: 11 }}
-            onClick={() => void handleClear()}
+            onClick={() => setSettingsOpen(true)}
+            title="Configure personal Gemini API key and model"
           >
-            Clear
+            API Key
           </button>
-        )}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: "2px 8px", fontSize: 11 }}
+              onClick={() => void handleClear()}
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Thread Switcher */}
@@ -547,6 +576,58 @@ export default function WritingAssistant({
         />
         Include active chapter &amp; lore context
       </label>
+
+      {hasCustomKey === false && (
+        <div
+          role="note"
+          style={{
+            fontSize: 11,
+            lineHeight: 1.45,
+            padding: "7px 9px",
+            borderRadius: 6,
+            border: "1px solid rgba(212, 163, 115, 0.45)",
+            background: "rgba(212, 163, 115, 0.1)",
+            color: "var(--text-muted)",
+          }}
+        >
+          <strong style={{ color: "var(--text-primary, inherit)" }}>Free-tier notice:</strong>{" "}
+          Prompts and novel text sent on the free tier may be logged or used by Google. To keep
+          your story private, add your own paid key in{" "}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            style={{
+              background: "none",
+              border: "none",
+              padding: 0,
+              color: "var(--accent, #d4a373)",
+              textDecoration: "underline",
+              cursor: "pointer",
+              fontSize: "inherit",
+            }}
+          >
+            API Key settings
+          </button>
+          .
+        </div>
+      )}
+
+      {hasCustomKey === true && (
+        <div
+          role="note"
+          style={{
+            fontSize: 11,
+            lineHeight: 1.4,
+            padding: "5px 8px",
+            borderRadius: 6,
+            border: "1px solid var(--border)",
+            background: "var(--bg-editor, rgba(0, 0, 0, 0.12))",
+            color: "var(--text-muted)",
+          }}
+        >
+          Using your personal API key (requests use your own account &amp; privacy terms).
+        </div>
+      )}
 
       {trimmedSelection && (
         <div
@@ -747,6 +828,14 @@ export default function WritingAssistant({
       </form>
 
       <AppDialog dialog={dialog} />
+      {settingsOpen && (
+        <AiSettingsModal
+          onClose={() => {
+            setSettingsOpen(false);
+            refreshAiKeyStatus();
+          }}
+        />
+      )}
     </div>
   );
 }

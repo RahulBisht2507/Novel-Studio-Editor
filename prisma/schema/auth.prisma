@@ -9,10 +9,23 @@ model User {
   passwordResetCodes PasswordResetCode[]
   chatSessions       ChatSession[]
   aiChatMessages     AiChatMessage[]
+  aiSettings         UserAiSettings?
   createdAt          DateTime                @default(now()) @map("created_at")
   updatedAt          DateTime                @updatedAt @map("updated_at")
 
   @@map("users")
+}
+
+model UserAiSettings {
+  id                    String   @id @default(cuid())
+  userId                String   @unique @map("user_id")
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  geminiApiKeyEncrypted String?  @map("gemini_api_key_encrypted")
+  geminiModel           String?  @map("gemini_model")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("user_ai_settings")
 }
 
 model EmailVerificationCode {

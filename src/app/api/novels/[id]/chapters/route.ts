@@ -1,64 +1,29 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { countWords } from "@/lib/markdown";
 import { jsonError, jsonOk, requireUser } from "@/lib/api-helpers";
+import { createNovelChapter, listNovelChapters } from "@/lib/chapters";
+import { withRequestLogging } from "@/lib/logger";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(request: Request, context: Ctx) {
+export const GET = withRequestLogging(async (request: Request, context: Ctx) => {
   const userOrRes = await requireUser(request);
   if (userOrRes instanceof NextResponse) return userOrRes;
   const { id } = await context.params;
 
-  const novel = await prisma.novel.findFirst({
-    where: { id, userId: userOrRes.userId },
-    select: { id: true },
-  });
-  if (!novel) return jsonError("Novel not found", 404);
-
-  const chapters = await prisma.chapter.findMany({
-    where: { novelId: id },
-    orderBy: { orderIndex: "asc" },
-  });
+  const chapters = await listNovelChapters(userOrRes.userId, id);
+  if (!chapters) return jsonError("Novel not found", 404);
 
   return jsonOk({ chapters });
-}
+});
 
-export async function POST(request: Request, context: Ctx) {
+export const POST = withRequestLogging(async (request: Request, context: Ctx) => {
   const userOrRes = await requireUser(request);
   if (userOrRes instanceof NextResponse) return userOrRes;
   const { id } = await context.params;
 
-  const novel = await prisma.novel.findFirst({
-    where: { id, userId: userOrRes.userId },
-    select: { id: true },
-  });
-  if (!novel) return jsonError("Novel not found", 404);
-
   const body = await request.json();
-  const lastChapter = await prisma.chapter.findFirst({
-    where: { novelId: id },
-    orderBy: { orderIndex: "desc" },
-    select: { orderIndex: true },
-  });
-
-  const nextOrder = (lastChapter?.orderIndex ?? -1) + 1;
-  const title =
-    typeof body.title === "string" && body.title.trim()
-      ? body.title.trim()
-      : `Chapter ${nextOrder + 1}`;
-  const content =
-    typeof body.content === "string" ? body.content : `# ${title}\n\n`;
-
-  const chapter = await prisma.chapter.create({
-    data: {
-      novelId: id,
-      title,
-      content,
-      orderIndex: typeof body.orderIndex === "number" ? body.orderIndex : nextOrder,
-      wordCount: countWords(content),
-    },
-  });
+  const chapter = await createNovelChapter(userOrRes.userId, id, body);
+  if (!chapter) return jsonError("Novel not found", 404);
 
   return jsonOk({ chapter }, 201);
-}
+});

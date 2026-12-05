@@ -41,5 +41,6 @@ export const API_ENDPOINTS = {
   upload: "/api/upload",
   ai: {
     chat: "/api/ai/chat",
+    settings: "/api/ai/settings",
   },
 } as const;

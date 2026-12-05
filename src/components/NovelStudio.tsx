@@ -21,6 +21,7 @@ import type { Chapter, ImportItem, LoreEntry, Novel, Revision, SearchResult } fr
 export default function NovelStudio({ user }: { user: AuthPayload }) {
   const router = useRouter();
   const { dialog, promptDialog, confirmDialog } = useAppDialog();
+  const [currentUser, setCurrentUser] = useState<AuthPayload>(user);
 
   const [novels, setNovels] = useState<Novel[]>([]);
   const [activeNovel, setActiveNovel] = useState<Novel | null>(null);
@@ -596,7 +597,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
   return (
     <div className="studio-shell">
       <TopBar
-        user={user}
+        user={currentUser}
         novels={novels}
         activeNovel={activeNovel}
         saveState={saveState}
@@ -631,6 +632,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
             setShowRight(true);
           }
         }}
+        onUserUpdated={setCurrentUser}
         onLogout={() => void handleLogout()}
       />
 
@@ -793,7 +795,7 @@ export default function NovelStudio({ user }: { user: AuthPayload }) {
             ? `${activeChapter.title} • ${activeChapter.wordCount.toLocaleString()} words • ~${Math.max(1, Math.ceil(activeChapter.wordCount / 250))} min read`
             : "Ready"}
         </span>
-        <span>Author: {user.name}</span>
+        <span>Author: {currentUser.name}</span>
       </footer>
 
       {showGlobalSearch && (

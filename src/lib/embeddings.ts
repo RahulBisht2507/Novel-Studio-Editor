@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import { prisma } from "./prisma";
 import { stripHtmlToPlainText } from "./markdown";
+import { resolveUserGeminiConfig } from "./user-ai-settings";
 
 export type EmbeddingSourceType = "CHAPTER" | "LORE" | "SYNOPSIS";
 
@@ -28,6 +29,7 @@ export interface UpsertEmbeddingsInput {
   sourceTitle: string;
   rawContent: string;
   isHtml?: boolean;
+  userId?: string;
 }
 
 export interface UpsertEmbeddingsResult {
@@ -97,19 +99,22 @@ export function chunkText(
   return chunks;
 }
 
-function getEmbeddingConfig(): { apiKey: string; model: string } | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+async function getEmbeddingConfig(
+  userId?: string
+): Promise<{ apiKey: string; model: string } | null> {
+  const resolved = await resolveUserGeminiConfig(userId);
+  if (!resolved) return null;
   const model = process.env.GEMINI_EMBEDDING_MODEL?.trim() || DEFAULT_EMBEDDING_MODEL;
-  return { apiKey, model };
+  return { apiKey: resolved.apiKey, model };
 }
 
 export async function generateEmbedding(
   text: string,
   taskType: "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY",
-  title?: string
+  title?: string,
+  userId?: string
 ): Promise<number[] | null> {
-  const cfg = getEmbeddingConfig();
+  const cfg = await getEmbeddingConfig(userId);
   if (!cfg) return null;
 
   const cleanText = text.trim();
@@ -217,7 +222,12 @@ export async function upsertSourceEmbeddings(
       continue;
     }
 
-    const vector = await generateEmbedding(content, "RETRIEVAL_DOCUMENT", input.sourceTitle);
+    const vector = await generateEmbedding(
+      content,
+      "RETRIEVAL_DOCUMENT",
+      input.sourceTitle,
+      input.userId
+    );
     if (!vector) continue;
 
     const vectorLiteral = formatVectorLiteral(vector);
@@ -257,12 +267,12 @@ export async function upsertSourceEmbeddings(
 export async function searchNovelEmbeddings(
   novelId: string,
   query: string,
-  options?: { limit?: number; minSimilarity?: number }
+  options?: { limit?: number; minSimilarity?: number; userId?: string }
 ): Promise<RetrievedEmbeddingChunk[]> {
   const limit = Math.min(Math.max(options?.limit ?? DEFAULT_SEARCH_LIMIT, 1), 20);
   const minSimilarity = options?.minSimilarity ?? DEFAULT_MIN_SIMILARITY;
 
-  const queryVector = await generateEmbedding(query, "RETRIEVAL_QUERY");
+  const queryVector = await generateEmbedding(query, "RETRIEVAL_QUERY", undefined, options?.userId);
   if (!queryVector) return [];
 
   const vectorLiteral = formatVectorLiteral(queryVector);
@@ -321,7 +331,7 @@ async function syncNovelSources(
   skipped: number;
   deleted: number;
 } | null> {
-  if (onlyStale && !getEmbeddingConfig()) {
+  if (onlyStale && !(await getEmbeddingConfig(userId))) {
     return { novelId, sourcesProcessed: 0, indexed: 0, skipped: 0, deleted: 0 };
   }
 
@@ -422,7 +432,7 @@ async function syncNovelSources(
       }
     }
 
-    tally(await upsertSourceEmbeddings(source));
+    tally(await upsertSourceEmbeddings({ ...source, userId }));
   }
 
   return { novelId: novel.id, sourcesProcessed, indexed, skipped, deleted };

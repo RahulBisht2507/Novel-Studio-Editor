@@ -8,10 +8,10 @@ import {
   streamGeminiReply,
 } from "@/lib/ai";
 import { appendNovelChatMessages } from "@/lib/ai-chat";
+import { withRequestLogging } from "@/lib/logger";
 
-export async function POST(request: Request) {
-  try {
-    const auth = await requireUser(request);
+export const POST = withRequestLogging(async (request: Request) => {
+  const auth = await requireUser(request);
     if (auth instanceof NextResponse) return auth;
 
     const body = await request.json();
@@ -51,7 +51,13 @@ export async function POST(request: Request) {
       : null;
 
     if (stream) {
-      const result = await streamGeminiReply(messages, context, request.signal, persistExchange);
+      const result = await streamGeminiReply(
+        messages,
+        context,
+        request.signal,
+        persistExchange,
+        auth.userId
+      );
       if (!result.ok) {
         return jsonError(result.error, result.status);
       }
@@ -65,16 +71,12 @@ export async function POST(request: Request) {
       });
     }
 
-    const result = await generateGeminiReply(messages, context);
+    const result = await generateGeminiReply(messages, context, auth.userId);
     if (!result.ok) {
       return jsonError(result.error, result.status);
     }
 
     const persisted = await persistExchange(result.reply);
 
-    return jsonOk({ reply: result.reply, model: result.model, ...(persisted ?? {}) });
-  } catch (err) {
-    console.error("AI chat error:", err);
-    return jsonError("Failed to generate AI response", 500);
-  }
-}
+  return jsonOk({ reply: result.reply, model: result.model, ...(persisted ?? {}) });
+});

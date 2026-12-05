@@ -3,6 +3,7 @@
 import type { AuthPayload } from "@/lib/auth";
 import { API_ENDPOINTS } from "@/lib/endpoints";
 import type { Novel } from "./types";
+import UserMenu from "./UserMenu";
 
 interface TopBarProps {
   user: AuthPayload;
@@ -26,6 +27,7 @@ interface TopBarProps {
   onChangeTheme: (theme: "dark" | "sepia" | "light") => void;
   onToggleRightLore: () => void;
   onToggleRightAi: () => void;
+  onUserUpdated?: (user: AuthPayload) => void;
   onLogout: () => void;
 }
 
@@ -51,6 +53,7 @@ export default function TopBar({
   onChangeTheme,
   onToggleRightLore,
   onToggleRightAi,
+  onUserUpdated,
   onLogout,
 }: TopBarProps) {
   return (
@@ -197,9 +200,11 @@ export default function TopBar({
           </>
         )}
 
-        <button className="btn" onClick={onLogout} title={`Signed in as ${user.email}`}>
-          Sign Out
-        </button>
+        <UserMenu
+          user={user}
+          onUserUpdated={onUserUpdated ?? (() => {})}
+          onLogout={onLogout}
+        />
       </div>
     </header>
   );
