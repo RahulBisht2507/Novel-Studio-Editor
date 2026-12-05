@@ -1,5 +1,6 @@
 "use client";
 
+import { BookOpen, ImagePlus, Plus, Sparkles, Trash2, Users } from "lucide-react";
 import WritingAssistant from "../WritingAssistant";
 import type { Chapter, LoreEntry, Novel } from "./types";
 
@@ -63,27 +64,36 @@ export default function LorePanel({
       />
       <aside className="sidebar sidebar-right" style={{ width: rightPanelWidth }}>
         <div className="sidebar-section" style={{ paddingBottom: rightPanelMode === "AI" ? 10 : undefined }}>
-          <div className="topbar-group" style={{ marginBottom: rightPanelMode === "AI" ? 0 : 10 }}>
+          <div
+            className="segmented-group"
+            style={{ width: "100%", marginBottom: rightPanelMode === "AI" ? 0 : 12 }}
+          >
             <button
-              className={`btn ${rightPanelMode === "LORE" && activeLoreTab === "STORY_BIBLE" ? "active" : ""}`}
-              style={{ flex: 1 }}
+              type="button"
+              className={`segmented-btn ${rightPanelMode === "LORE" && activeLoreTab === "STORY_BIBLE" ? "active" : ""}`}
+              style={{ flex: 1, justifyContent: "center" }}
               onClick={() => onSelectLoreTab("STORY_BIBLE")}
             >
-              Story Bible
+              <BookOpen size={13} />
+              <span>Story Bible</span>
             </button>
             <button
-              className={`btn ${rightPanelMode === "LORE" && activeLoreTab === "CHARACTER" ? "active" : ""}`}
-              style={{ flex: 1 }}
+              type="button"
+              className={`segmented-btn ${rightPanelMode === "LORE" && activeLoreTab === "CHARACTER" ? "active" : ""}`}
+              style={{ flex: 1, justifyContent: "center" }}
               onClick={() => onSelectLoreTab("CHARACTER")}
             >
-              Characters
+              <Users size={13} />
+              <span>Characters</span>
             </button>
             <button
-              className={`btn ${rightPanelMode === "AI" ? "active" : ""}`}
-              style={{ flex: 1 }}
+              type="button"
+              className={`segmented-btn ${rightPanelMode === "AI" ? "active" : ""}`}
+              style={{ flex: 1, justifyContent: "center" }}
               onClick={onSelectAiMode}
             >
-              ✨ AI
+              <Sparkles size={13} />
+              <span>AI</span>
             </button>
           </div>
 
@@ -93,8 +103,13 @@ export default function LorePanel({
                 <h2 className="section-title">
                   {activeLoreTab === "STORY_BIBLE" ? "World & Lore" : "Character Sheets"}
                 </h2>
-                <button className="btn" onClick={onCreateLore}>
-                  + Add
+                <button
+                  className="btn"
+                  style={{ padding: "3px 8px", fontSize: 12 }}
+                  onClick={onCreateLore}
+                >
+                  <Plus size={12} />
+                  <span>Add</span>
                 </button>
               </div>
 
@@ -109,14 +124,15 @@ export default function LorePanel({
                       {entry.title}
                     </span>
                     <button
-                      className="btn btn-danger"
-                      style={{ padding: "2px 6px", fontSize: 11 }}
+                      className="btn btn-icon btn-danger"
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteLore(entry.id);
                       }}
+                      title="Delete entry"
+                      aria-label="Delete lore entry"
                     >
-                      ✕
+                      <Trash2 size={12} />
                     </button>
                   </li>
                 ))}
@@ -139,8 +155,9 @@ export default function LorePanel({
               <div className="section-header" style={{ marginBottom: 0 }}>
                 <span style={{ fontWeight: 600 }}>{activeLore.title}</span>
                 {activeLore.type === "CHARACTER" && (
-                  <label className="btn" style={{ padding: "2px 8px", fontSize: 11 }}>
-                    Portrait
+                  <label className="btn" style={{ padding: "3px 8px", fontSize: 11 }}>
+                    <ImagePlus size={12} />
+                    <span>Portrait</span>
                     <input
                       type="file"
                       accept="image/*"

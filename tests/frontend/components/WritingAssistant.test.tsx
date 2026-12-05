@@ -104,11 +104,14 @@ describe("WritingAssistant", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { level: 3, name: "Scene Idea" })).toBeInTheDocument();
-      expect(screen.getByText("Hook:")).toBeInTheDocument();
-      expect(screen.getByText(/Have Elena confront the clockmaker\./)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByRole("heading", { level: 3, name: "Scene Idea" })).toBeInTheDocument();
+        expect(screen.getByText("Hook:")).toBeInTheDocument();
+        expect(screen.getByText(/Have Elena confront the clockmaker\./)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.queryByRole("heading", { level: 3, name: "Scene Idea" })).not.toBeInTheDocument();

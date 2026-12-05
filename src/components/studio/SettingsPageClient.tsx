@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, Hourglass, LogOut, Settings, Sparkles } from "lucide-react";
 import type { AuthPayload } from "@/lib/auth";
 import { API_ENDPOINTS } from "@/lib/endpoints";
 import { apiFetch } from "@/lib/api-client";
@@ -182,14 +183,19 @@ export default function SettingsPageClient({
       <header className="topbar">
         <div className="topbar-group">
           <Link href="/" className="btn" style={{ textDecoration: "none" }}>
-            ← Back to Studio
+            <ArrowLeft size={14} />
+            <span>Back to Studio</span>
           </Link>
-          <span style={{ fontWeight: 700, letterSpacing: "-0.02em" }}>⏳ Novel Studio • Settings</span>
+          <span className="brand">
+            <Hourglass size={16} style={{ color: "var(--accent)" }} />
+            <span>Novel Studio • Settings</span>
+          </span>
         </div>
         <div className="topbar-group">
           <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{user.email}</span>
           <button type="button" className="btn btn-danger" onClick={() => void handleLogout()}>
-            Sign Out
+            <LogOut size={14} />
+            <span>Sign Out</span>
           </button>
         </div>
       </header>
@@ -198,50 +204,66 @@ export default function SettingsPageClient({
         style={{
           flex: 1,
           width: "100%",
-          maxWidth: 760,
+          maxWidth: 920,
           margin: "32px auto",
           padding: "0 20px",
           display: "flex",
           flexDirection: "column",
-          gap: 20,
+          gap: 24,
         }}
       >
         <div>
-          <h1 style={{ margin: 0, fontSize: 24 }}>Account &amp; Studio Settings</h1>
+          <h1 style={{ margin: 0, fontSize: 24, letterSpacing: "-0.02em" }}>
+            Account &amp; Studio Settings
+          </h1>
           <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--text-muted)" }}>
             Manage your author profile, password, and personal Gemini AI configuration.
           </p>
         </div>
 
         <div
-          role="tablist"
-          aria-label="Settings sections"
           style={{
-            display: "flex",
-            gap: 8,
-            borderBottom: "1px solid var(--border)",
-            paddingBottom: 10,
+            display: "grid",
+            gridTemplateColumns: "minmax(180px, 210px) 1fr",
+            gap: 24,
+            alignItems: "start",
           }}
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "user"}
-            className={`btn ${activeTab === "user" ? "active" : ""}`}
-            onClick={() => setActiveTab("user")}
+          <div
+            role="tablist"
+            aria-label="Settings sections"
+            aria-orientation="vertical"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
           >
-            ⚙ User Settings
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "ai"}
-            className={`btn ${activeTab === "ai" ? "active" : ""}`}
-            onClick={() => setActiveTab("ai")}
-          >
-            ✨ AI Settings
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "user"}
+              className={`btn ${activeTab === "user" ? "active" : ""}`}
+              style={{ justifyContent: "flex-start" }}
+              onClick={() => setActiveTab("user")}
+            >
+              <Settings size={14} />
+              <span>User Settings</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "ai"}
+              className={`btn ${activeTab === "ai" ? "active" : ""}`}
+              style={{ justifyContent: "flex-start" }}
+              onClick={() => setActiveTab("ai")}
+            >
+              <Sparkles size={14} />
+              <span>AI Settings</span>
+            </button>
+          </div>
+
+          <div style={{ minWidth: 0 }}>
 
         {activeTab === "user" && (
           <section
@@ -450,6 +472,8 @@ export default function SettingsPageClient({
             )}
           </section>
         )}
+          </div>
+        </div>
       </main>
     </div>
   );

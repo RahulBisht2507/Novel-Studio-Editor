@@ -1,5 +1,22 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  Columns2,
+  Download,
+  Eye,
+  Hourglass,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PenLine,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import type { AuthPayload } from "@/lib/auth";
 import { API_ENDPOINTS } from "@/lib/endpoints";
 import type { Novel } from "./types";
@@ -56,6 +73,27 @@ export default function TopBar({
   onUserUpdated,
   onLogout,
 }: TopBarProps) {
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setToolsOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [toolsOpen]);
+
   return (
     <header className="topbar">
       <div className="topbar-group">
@@ -66,10 +104,13 @@ export default function TopBar({
             title="Toggle Chapters"
             aria-label="Toggle Chapters"
           >
-            {showLeft ? "◧" : "☰"}
+            {showLeft ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
           </button>
         )}
-        <span style={{ fontWeight: 700, letterSpacing: "-0.02em" }}>⏳ Novel Studio</span>
+        <span className="brand">
+          <Hourglass size={16} style={{ color: "var(--accent)" }} />
+          <span>Novel Studio</span>
+        </span>
 
         <select
           className="select-input"
@@ -84,7 +125,8 @@ export default function TopBar({
           ))}
         </select>
         <button className="btn" onClick={onCreateNovel}>
-          + Novel
+          <Plus size={14} />
+          <span>Novel</span>
         </button>
 
         <span
@@ -106,24 +148,30 @@ export default function TopBar({
         </span>
       </div>
 
-      <div className="topbar-group">
+      <div className="segmented-group" role="group" aria-label="Editor view mode">
         <button
-          className={`btn ${viewMode === "write" ? "active" : ""}`}
+          type="button"
+          className={`segmented-btn ${viewMode === "write" ? "active" : ""}`}
           onClick={() => onChangeViewMode("write")}
         >
-          Write
+          <PenLine size={13} />
+          <span>Write</span>
         </button>
         <button
-          className={`btn ${viewMode === "split" ? "active" : ""}`}
+          type="button"
+          className={`segmented-btn ${viewMode === "split" ? "active" : ""}`}
           onClick={() => onChangeViewMode("split")}
         >
-          Split
+          <Columns2 size={13} />
+          <span>Split</span>
         </button>
         <button
-          className={`btn ${viewMode === "preview" ? "active" : ""}`}
+          type="button"
+          className={`segmented-btn ${viewMode === "preview" ? "active" : ""}`}
           onClick={() => onChangeViewMode("preview")}
         >
-          Preview
+          <Eye size={13} />
+          <span>Preview</span>
         </button>
       </div>
 
@@ -133,53 +181,86 @@ export default function TopBar({
           onClick={onOpenGlobalSearch}
           title="Search Whole Novel (Ctrl+Shift+F)"
         >
-          🔍 Search All
+          <Search size={14} />
+          <span>Search</span>
         </button>
-        <button
-          className={`btn ${typewriterMode ? "active" : ""}`}
-          onClick={onToggleTypewriter}
-          title="Keep active line centered"
-        >
-          Typewriter
-        </button>
+
+        <div ref={toolsRef} style={{ position: "relative" }}>
+          <button
+            type="button"
+            className={`btn ${toolsOpen ? "active" : ""}`}
+            onClick={() => setToolsOpen((prev) => !prev)}
+            title="Editor & Export Tools"
+            aria-expanded={toolsOpen}
+          >
+            <SlidersHorizontal size={14} />
+            <span>Tools</span>
+          </button>
+
+          {toolsOpen && (
+            <div className="dropdown-menu" style={{ minWidth: 230, padding: 10, gap: 10 }}>
+              <button
+                type="button"
+                className={`btn ${typewriterMode ? "active" : ""}`}
+                style={{ width: "100%", justifyContent: "space-between" }}
+                onClick={onToggleTypewriter}
+              >
+                <span>Typewriter Mode</span>
+                <span style={{ fontSize: 11 }}>{typewriterMode ? "On" : "Off"}</span>
+              </button>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                <span style={{ color: "var(--text-muted)" }}>Theme</span>
+                <select
+                  className="select-input"
+                  value={theme}
+                  onChange={(e) => onChangeTheme(e.target.value as "dark" | "sepia" | "light")}
+                  aria-label="Theme"
+                >
+                  <option value="dark">Obsidian (Dark)</option>
+                  <option value="sepia">Parchment (Sepia)</option>
+                  <option value="light">Paper (Light)</option>
+                </select>
+              </label>
+
+              {activeNovel && (
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                  <span style={{ color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 5 }}>
+                    <Download size={12} /> Export Novel
+                  </span>
+                  <select
+                    className="select-input"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const fmt = e.target.value;
+                      if (!fmt) return;
+                      window.location.href = API_ENDPOINTS.novels.export(activeNovel.id, fmt);
+                      e.target.value = "";
+                      setToolsOpen(false);
+                    }}
+                    aria-label="Export Novel"
+                  >
+                    <option value="" disabled>
+                      Choose format...
+                    </option>
+                    <option value="md">Markdown (.md)</option>
+                    <option value="html">Web Book (.html)</option>
+                    <option value="epub">eBook (.epub)</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+
         <button
           className={`btn ${focusMode ? "active" : ""}`}
           onClick={onToggleFocus}
+          title={focusMode ? "Exit Focus Mode" : "Focus Mode"}
         >
-          {focusMode ? "Exit Focus" : "Focus"}
+          {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          <span>{focusMode ? "Exit Focus" : "Focus"}</span>
         </button>
-
-        <select
-          className="select-input"
-          value={theme}
-          onChange={(e) => onChangeTheme(e.target.value as "dark" | "sepia" | "light")}
-          aria-label="Theme"
-        >
-          <option value="dark">Obsidian</option>
-          <option value="sepia">Parchment</option>
-          <option value="light">Paper</option>
-        </select>
-
-        {activeNovel && (
-          <select
-            className="select-input"
-            defaultValue=""
-            onChange={(e) => {
-              const fmt = e.target.value;
-              if (!fmt) return;
-              window.location.href = API_ENDPOINTS.novels.export(activeNovel.id, fmt);
-              e.target.value = "";
-            }}
-            aria-label="Export Novel"
-          >
-            <option value="" disabled>
-              Export Novel...
-            </option>
-            <option value="md">Markdown (.md)</option>
-            <option value="html">Web Book (.html)</option>
-            <option value="epub">eBook (.epub)</option>
-          </select>
-        )}
 
         {!focusMode && (
           <>
@@ -188,14 +269,16 @@ export default function TopBar({
               onClick={onToggleRightLore}
               title="Toggle Lore"
             >
-              📖 Lore
+              <BookOpen size={14} />
+              <span>Lore</span>
             </button>
             <button
               className={`btn ${showRight && rightPanelMode === "AI" ? "active" : ""}`}
               onClick={onToggleRightAi}
               title="Toggle AI Writing Assistant"
             >
-              ✨ AI Chat
+              <Sparkles size={14} />
+              <span>AI Chat</span>
             </button>
           </>
         )}

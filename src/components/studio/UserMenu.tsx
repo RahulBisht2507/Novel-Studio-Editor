@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ChevronDown, LogOut, Settings, User } from "lucide-react";
 import type { AuthPayload } from "@/lib/auth";
 
 interface UserMenuProps {
@@ -44,31 +45,16 @@ export default function UserMenu({ user, onLogout }: UserMenuProps) {
         aria-expanded={menuOpen}
         title={`Account (${user.email})`}
       >
-        👤 {user.name} ▾
+        <User size={14} />
+        <span>{user.name}</span>
+        <ChevronDown size={13} />
       </button>
 
       {menuOpen && (
-        <div
-          role="menu"
-          style={{
-            position: "absolute",
-            right: 0,
-            top: "calc(100% + 6px)",
-            minWidth: 210,
-            padding: 6,
-            borderRadius: 8,
-            border: "1px solid var(--border)",
-            background: "var(--bg-panel, #1b1d24)",
-            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.35)",
-            zIndex: 60,
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-          }}
-        >
+        <div role="menu" className="dropdown-menu">
           <div
             style={{
-              padding: "6px 8px",
+              padding: "6px 9px",
               borderBottom: "1px solid var(--border)",
               marginBottom: 2,
             }}
@@ -82,30 +68,25 @@ export default function UserMenu({ user, onLogout }: UserMenuProps) {
           <Link
             href="/settings"
             role="menuitem"
-            className="btn"
-            style={{
-              width: "100%",
-              justifyContent: "flex-start",
-              textAlign: "left",
-              textDecoration: "none",
-            }}
+            className="dropdown-item"
             onClick={() => setMenuOpen(false)}
           >
-            ⚙ Settings
+            <Settings size={14} />
+            <span>Settings</span>
           </Link>
 
           <div style={{ borderTop: "1px solid var(--border)", marginTop: 2, paddingTop: 4 }}>
             <button
               type="button"
               role="menuitem"
-              className="btn btn-danger"
-              style={{ width: "100%", justifyContent: "flex-start", textAlign: "left" }}
+              className="dropdown-item danger"
               onClick={() => {
                 setMenuOpen(false);
                 onLogout();
               }}
             >
-              Sign Out
+              <LogOut size={14} />
+              <span>Sign Out</span>
             </button>
           </div>
         </div>

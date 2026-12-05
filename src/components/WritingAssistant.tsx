@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Pencil, Trash2, X } from "lucide-react";
 import { renderMarkdownToSafeHtml } from "@/lib/markdown";
 import { API_ENDPOINTS } from "@/lib/endpoints";
 import { apiFetch } from "@/lib/api-client";
 import AppDialog, { useAppDialog } from "./AppDialog";
-import AiSettingsModal from "./studio/AiSettingsModal";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -72,10 +73,10 @@ export default function WritingAssistant({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hasCustomKey, setHasCustomKey] = useState<boolean | null>(null);
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
 
-  function refreshAiKeyStatus() {
+  useEffect(() => {
     fetch(API_ENDPOINTS.ai.settings)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -84,10 +85,6 @@ export default function WritingAssistant({
         }
       })
       .catch(() => {});
-  }
-
-  useEffect(() => {
-    refreshAiKeyStatus();
   }, []);
   const { dialog, promptDialog } = useAppDialog();
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -482,27 +479,16 @@ export default function WritingAssistant({
             {chapterTitle ? `${novelTitle} • ${chapterTitle}` : novelTitle}
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {messages.length > 0 && (
           <button
             type="button"
             className="btn"
             style={{ padding: "2px 8px", fontSize: 11 }}
-            onClick={() => setSettingsOpen(true)}
-            title="Configure personal Gemini API key and model"
+            onClick={() => void handleClear()}
           >
-            API Key
+            Clear
           </button>
-          {messages.length > 0 && (
-            <button
-              type="button"
-              className="btn"
-              style={{ padding: "2px 8px", fontSize: 11 }}
-              onClick={() => void handleClear()}
-            >
-              Clear
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Thread Switcher */}
@@ -538,22 +524,22 @@ export default function WritingAssistant({
             <button
               type="button"
               className="btn"
-              style={{ padding: "4px 7px", fontSize: 11, flexShrink: 0 }}
+              style={{ padding: "5px 7px", fontSize: 11, flexShrink: 0 }}
               onClick={() => void handleRenameSession()}
               title="Rename chat thread"
               aria-label="Rename thread"
             >
-              ✎
+              <Pencil size={12} />
             </button>
             <button
               type="button"
               className="btn btn-danger"
-              style={{ padding: "4px 7px", fontSize: 11, flexShrink: 0 }}
+              style={{ padding: "5px 7px", fontSize: 11, flexShrink: 0 }}
               onClick={() => void handleDeleteSession()}
               title="Delete chat thread"
               aria-label="Delete thread"
             >
-              ✕
+              <Trash2 size={12} />
             </button>
           </>
         )}
@@ -577,38 +563,52 @@ export default function WritingAssistant({
         Include active chapter &amp; lore context
       </label>
 
-      {hasCustomKey === false && (
+      {hasCustomKey === false && !noticeDismissed && (
         <div
           role="note"
           style={{
             fontSize: 11,
             lineHeight: 1.45,
             padding: "7px 9px",
-            borderRadius: 6,
-            border: "1px solid rgba(212, 163, 115, 0.45)",
-            background: "rgba(212, 163, 115, 0.1)",
+            borderRadius: 7,
+            border: "1px solid color-mix(in srgb, var(--accent) 45%, transparent)",
+            background: "color-mix(in srgb, var(--accent) 10%, transparent)",
             color: "var(--text-muted)",
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
           }}
         >
-          <strong style={{ color: "var(--text-primary, inherit)" }}>Free-tier notice:</strong>{" "}
-          Prompts and novel text sent on the free tier may be logged or used by Google. To keep
-          your story private, add your own paid key in{" "}
+          <div style={{ flex: 1 }}>
+            <strong style={{ color: "var(--text-main)" }}>Free-tier notice:</strong>{" "}
+            Prompts and novel text sent on the free tier may be logged or used by Google. To keep
+            your story private, add your own paid key in{" "}
+            <Link
+              href="/settings?tab=ai"
+              style={{
+                color: "var(--accent)",
+                textDecoration: "underline",
+              }}
+            >
+              AI Settings
+            </Link>
+            .
+          </div>
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => setNoticeDismissed(true)}
+            aria-label="Dismiss notice"
             style={{
               background: "none",
               border: "none",
-              padding: 0,
-              color: "var(--accent, #d4a373)",
-              textDecoration: "underline",
+              padding: 2,
               cursor: "pointer",
-              fontSize: "inherit",
+              color: "var(--text-muted)",
+              flexShrink: 0,
             }}
           >
-            API Key settings
+            <X size={12} />
           </button>
-          .
         </div>
       )}
 
@@ -828,14 +828,6 @@ export default function WritingAssistant({
       </form>
 
       <AppDialog dialog={dialog} />
-      {settingsOpen && (
-        <AiSettingsModal
-          onClose={() => {
-            setSettingsOpen(false);
-            refreshAiKeyStatus();
-          }}
-        />
-      )}
     </div>
   );
 }
