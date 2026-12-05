@@ -25,6 +25,7 @@ export const API_ENDPOINTS = {
       const base = `/api/novels/${encodeURIComponent(novelId)}/ai-chat`;
       return sessionId ? `${base}?sessionId=${encodeURIComponent(sessionId)}` : base;
     },
+    embeddings: (novelId: string) => `/api/novels/${encodeURIComponent(novelId)}/embeddings`,
   },
   chapters: {
     byId: (chapterId: string) => `/api/chapters/${encodeURIComponent(chapterId)}`,

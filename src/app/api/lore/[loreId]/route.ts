@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { jsonError, jsonOk, requireUser } from "@/lib/api-helpers";
+import { deleteSourceEmbeddings } from "@/lib/embeddings";
 
 type Ctx = { params: Promise<{ loreId: string }> };
 
@@ -57,5 +58,6 @@ export async function DELETE(request: Request, context: Ctx) {
   if (!existing) return jsonError("Lore entry not found", 404);
 
   await prisma.loreEntry.delete({ where: { id: loreId } });
+  void deleteSourceEmbeddings(existing.novelId, "LORE", loreId).catch(() => {});
   return jsonOk({ deleted: true });
 }

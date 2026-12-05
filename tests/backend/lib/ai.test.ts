@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockSearchNovelEmbeddings, mockSyncStaleNovelEmbeddings } = vi.hoisted(() => ({
   mockPrisma: {
     novel: { findFirst: vi.fn() },
   },
+  mockSearchNovelEmbeddings: vi.fn().mockResolvedValue([]),
+  mockSyncStaleNovelEmbeddings: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/embeddings", () => ({
+  searchNovelEmbeddings: mockSearchNovelEmbeddings,
+  syncStaleNovelEmbeddings: mockSyncStaleNovelEmbeddings,
+}));
 
 import {
   buildNovelSystemPrompt,
@@ -63,13 +69,29 @@ describe("ai service", () => {
       chapters: [{ title: "Chapter 1", content: "<p>The clock struck midnight.</p>" }],
     });
 
-    const ctx = await loadNovelChatContext("u1", "n1", "c1");
+    mockSearchNovelEmbeddings.mockResolvedValueOnce([
+      {
+        id: "e1",
+        sourceType: "CHAPTER",
+        sourceId: "c2",
+        sourceTitle: "Chapter 2",
+        chunkIndex: 0,
+        content: "Elena hid the brass key under the floorboards.",
+        similarity: 0.91,
+      },
+    ]);
+
+    const ctx = await loadNovelChatContext("u1", "n1", "c1", "Where is the brass key?");
+    expect(mockSyncStaleNovelEmbeddings).toHaveBeenCalledWith("u1", "n1");
     expect(ctx?.novelTitle).toBe("Clockwork Dawn");
     expect(ctx?.chapterExcerpt).toContain("The clock struck midnight.");
+    expect(ctx?.retrievedExcerpts).toHaveLength(1);
 
     const prompt = buildNovelSystemPrompt(ctx);
     expect(prompt).toContain("Clockwork Dawn");
     expect(prompt).toContain("[Character] Elena");
+    expect(prompt).toContain("Relevant Excerpts from Novel & Lore (Semantic Search):");
+    expect(prompt).toContain("Elena hid the brass key under the floorboards.");
     expect(prompt).toContain("Active Chapter (Chapter 1)");
   });
 

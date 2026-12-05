@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { countWords } from "@/lib/markdown";
 import { jsonError, jsonOk, requireUser } from "@/lib/api-helpers";
+import { deleteSourceEmbeddings } from "@/lib/embeddings";
 
 type Ctx = { params: Promise<{ chapterId: string }> };
 
@@ -74,5 +75,6 @@ export async function DELETE(request: Request, context: Ctx) {
   if (!existing) return jsonError("Chapter not found", 404);
 
   await prisma.chapter.delete({ where: { id: chapterId } });
+  void deleteSourceEmbeddings(existing.novelId, "CHAPTER", chapterId).catch(() => {});
   return jsonOk({ deleted: true });
 }

@@ -1,9 +1,17 @@
 import { prisma } from "./prisma";
 import { stripHtmlToPlainText } from "./markdown";
+import { searchNovelEmbeddings, syncStaleNovelEmbeddings } from "./embeddings";
 
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+}
+
+export interface RetrievedContextExcerpt {
+  sourceType: string;
+  sourceTitle: string;
+  content: string;
+  similarity: number;
 }
 
 export interface NovelChatContext {
@@ -12,6 +20,7 @@ export interface NovelChatContext {
   chapterTitle?: string;
   chapterExcerpt?: string;
   loreSummary?: string;
+  retrievedExcerpts?: RetrievedContextExcerpt[];
 }
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -69,7 +78,8 @@ function truncateText(text: string, maxChars: number): string {
 export async function loadNovelChatContext(
   userId: string,
   novelId?: string,
-  chapterId?: string
+  chapterId?: string,
+  userQuery?: string
 ): Promise<NovelChatContext | null> {
   if (!novelId) return null;
 
@@ -105,12 +115,27 @@ export async function loadNovelChatContext(
       return `[${label}] ${entry.title}: ${truncateText(entry.content, 350)}`;
     });
 
+  let retrievedExcerpts: Awaited<ReturnType<typeof searchNovelEmbeddings>> = [];
+  if (userQuery?.trim()) {
+    await syncStaleNovelEmbeddings(userId, novelId).catch(() => {});
+    retrievedExcerpts = await searchNovelEmbeddings(novelId, userQuery, { limit: 6 }).catch(() => []);
+  }
+
   return {
     novelTitle: novel.title,
     novelSynopsis: truncateText(novel.synopsis, 800),
     chapterTitle: activeChapter?.title,
     chapterExcerpt: chapterText ? truncateText(chapterText, 5000) : undefined,
     loreSummary: loreLines.length > 0 ? truncateText(loreLines.join("\n"), 3500) : undefined,
+    retrievedExcerpts:
+      retrievedExcerpts.length > 0
+        ? retrievedExcerpts.map((item) => ({
+            sourceType: item.sourceType,
+            sourceTitle: item.sourceTitle,
+            content: truncateText(item.content, 900),
+            similarity: item.similarity,
+          }))
+        : undefined,
   };
 }
 
@@ -131,6 +156,12 @@ export function buildNovelSystemPrompt(context: NovelChatContext | null): string
   }
   if (context.loreSummary) {
     sections.push(`Story Bible & Characters:\n${context.loreSummary}`);
+  }
+  if (context.retrievedExcerpts && context.retrievedExcerpts.length > 0) {
+    const formatted = context.retrievedExcerpts
+      .map((item) => `[${item.sourceType}: ${item.sourceTitle}]\n${item.content}`)
+      .join("\n\n---\n\n");
+    sections.push(`Relevant Excerpts from Novel & Lore (Semantic Search):\n${formatted}`);
   }
   if (context.chapterTitle) {
     sections.push(

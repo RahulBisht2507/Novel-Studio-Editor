@@ -36,3 +36,28 @@ model AiChatMessage {
   @@index([userId])
   @@map("ai_chat_messages")
 }
+
+enum EmbeddingSourceType {
+  CHAPTER
+  LORE
+  SYNOPSIS
+}
+
+model NovelEmbedding {
+  id          String                      @id @default(cuid())
+  novelId     String                      @map("novel_id")
+  novel       Novel                       @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  sourceType  EmbeddingSourceType         @map("source_type")
+  sourceId    String                      @map("source_id")
+  sourceTitle String                      @map("source_title")
+  chunkIndex  Int                         @map("chunk_index")
+  contentHash String                      @map("content_hash")
+  content     String
+  embedding   Unsupported("vector(768)")?
+  createdAt   DateTime                    @default(now()) @map("created_at")
+  updatedAt   DateTime                    @updatedAt @map("updated_at")
+
+  @@unique([novelId, sourceType, sourceId, chunkIndex])
+  @@index([novelId, sourceType])
+  @@map("novel_embeddings")
+}

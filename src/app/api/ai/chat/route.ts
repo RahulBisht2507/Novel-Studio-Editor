@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     };
 
     const context = includeContext
-      ? await loadNovelChatContext(auth.userId, novelId, chapterId)
+      ? await loadNovelChatContext(auth.userId, novelId, chapterId, latestUserMessage.content)
       : null;
 
     if (stream) {
